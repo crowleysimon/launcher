@@ -1,0 +1,11 @@
+<resources>
+    <!-- Compose draws everything; the system draws the wallpaper behind the
+         transparent window (Android 14 forbids reading it without a special
+         permission). -->
+    <style name="Theme.Launcher" parent="android:Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowShowWallpaper">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+    </style>
+</resources>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?><!--
+   Backup rules for API 30 and below. The filtered-notification log is excluded:
+   notification text stays off the cloud.
+   See https://developer.android.com/guide/topics/data/autobackup
+-->
+<full-backup-content>
+    <exclude domain="file" path="notification_log.preferences_pb" />
+</full-backup-content>

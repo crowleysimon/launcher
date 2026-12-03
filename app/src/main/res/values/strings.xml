@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Launcher</string>
+
+    <!-- Shared -->
+    <string name="common_cancel">Cancel</string>
+
+    <!-- Screens -->
+    <string name="title_all_apps">All apps</string>
+    <string name="title_settings">Settings</string>
+    <string name="title_hidden_apps">Hidden apps</string>
+    <string name="hidden_empty">No hidden apps</string>
+    <plurals name="hidden_apps_count">
+        <item quantity="one">%d hidden app</item>
+        <item quantity="other">%d hidden apps</item>
+    </plurals>
+    <string name="hint_unhide">Unhide</string>
+
+    <!-- All apps -->
+    <string name="allapps_query_empty">Type digits to search</string>
+    <string name="allapps_empty">No apps match</string>
+    <string name="allapps_empty_hint">Press Back to erase a digit</string>
+    <string name="allapps_assign_header">Slot %1$d · Choose an app</string>
+    <plurals name="allapps_count">
+        <item quantity="one">%d app</item>
+        <item quantity="other">%d apps</item>
+    </plurals>
+
+    <!-- Home -->
+    <string name="home_assign">Assign</string>
+    <string name="home_slot_label">%1$d. %2$s</string>
+    <string name="home_filtered_hint">Filtered (%1$d)</string>
+    <string name="title_home_menu">Home</string>
+    <string name="home_menu_actions">Actions for %1$s</string>
+    <string name="home_menu_settings">Launcher settings</string>
+
+    <!-- App actions -->
+    <string name="title_app_actions">App actions</string>
+    <string name="action_assign_slot">Assign to slot</string>
+    <string name="action_remove_slot">Remove from slot %1$d</string>
+    <string name="action_hide">Hide</string>
+    <string name="action_filter_notifications">Filter notifications</string>
+    <string name="action_filter_notifications_access_needed">Filter notifications - access needed</string>
+    <string name="action_allow_notifications">Allow notifications</string>
+    <string name="action_app_info">App info</string>
+    <string name="action_uninstall">Uninstall</string>
+    <string name="action_rename">Rename</string>
+    <string name="action_reset_name">Reset name</string>
+    <string name="actions_gone">This app is no longer installed.</string>
+    <string name="actions_filter_access_caveat">Filtering is queued until notification access is granted.</string>
+    <string name="confirm_uninstall_title">Uninstall?</string>
+    <string name="confirm_uninstall_message">%1$s will be removed from this phone.</string>
+    <string name="confirm_reset_name_title">Reset name?</string>
+    <string name="confirm_reset_name_message">The name will return to %1$s.</string>
+    <string name="confirm_hide_title">Hide?</string>
+    <string name="confirm_hide_message">%1$s will be removed from All apps. To bring it back, open Settings, then Hidden apps.</string>
+    <string name="slot_empty">Empty</string>
+    <string name="hint_save">Save</string>
+
+    <!-- Rename -->
+    <string name="rename_title">Rename app</string>
+    <string name="rename_field">Name</string>
+    <string name="rename_save">Save</string>
+
+    <!-- Hints -->
+    <string name="hint_erase">Erase</string>
+    <string name="hint_actions">Actions</string>
+    <string name="hint_all_apps">All apps</string>
+    <string name="hint_more">More</string>
+    <string name="hint_dialer">Dialer</string>
+    <string name="hint_notifications">Notifications</string>
+    <string name="hint_change">Change</string>
+
+    <!-- Settings -->
+    <string name="settings_default_home">Default home</string>
+    <string name="settings_default_home_yes">Yes</string>
+    <string name="settings_default_home_no">Not set</string>
+    <string name="settings_hidden_apps">Hidden apps</string>
+    <string name="settings_notification_filter">Notification filter</string>
+    <string name="settings_notification_log">Notification log</string>
+    <string name="filter_access_needed_settings">Access needed</string>
+    <string name="filter_off">Off</string>
+    <plurals name="filtered_apps_count">
+        <item quantity="one">%d app</item>
+        <item quantity="other">%d apps</item>
+    </plurals>
+    <plurals name="notification_log_count">
+        <item quantity="one">%d notification</item>
+        <item quantity="other">%d notifications</item>
+    </plurals>
+    <string name="settings_hint_bar">Hint bar</string>
+    <string name="settings_wallpaper_dim">Wallpaper dim</string>
+    <string name="dim_off">Off</string>
+    <string name="dim_percent">%1$d%%</string>
+    <string name="hint_style_default">Default</string>
+    <string name="hint_style_compact">Compact</string>
+    <string name="hint_style_off">Off</string>
+    <string name="hint_style_family">%1$s (Family)</string>
+    <string name="hint_follow_family">Follow family</string>
+
+    <!-- Default home -->
+    <string name="default_home_title">Set as your home app</string>
+    <string name="default_home_body">%1$s is not your home app yet.</string>
+    <string name="default_home_choose">Choose home app</string>
+    <string name="default_home_not_now">Not now</string>
+    <string name="default_home_settings">Settings › Home app</string>
+
+    <!-- Notification filter -->
+    <string name="title_notification_filter">Notification filter</string>
+    <string name="filter_access_title">Notification access</string>
+    <string name="filter_access_granted">Granted</string>
+    <string name="filter_access_needed">Needed</string>
+    <string name="filter_access_body">Filtered apps\' notifications are dismissed and kept in the log. Grant access in the next screen; if the toggle is greyed out, use App info → ⋮ → Allow restricted settings first.</string>
+    <string name="filter_state_filtered">Filtered</string>
+    <string name="filter_header_filtered">%1$d filtered</string>
+    <string name="hint_grant">Grant</string>
+
+    <!-- Notification log -->
+    <string name="title_notification_log">Notifications</string>
+    <string name="title_notification_log_subtitle">Filtered</string>
+    <string name="log_empty">No filtered notifications</string>
+    <string name="log_access_needed">Grant notification access to catch notifications from filtered apps</string>
+    <string name="log_access_body">Enable Launcher on the next screen; if the toggle is greyed out, use App info → ⋮ → Allow restricted settings first.</string>
+    <string name="confirm_clear_log_title">Clear notifications?</string>
+    <string name="confirm_clear_log_message">The filtered notification log will be emptied.</string>
+    <string name="hint_clear">Clear</string>
+
+    <!-- Errors -->
+    <string name="error_launch_failed">Couldn\'t open %1$s</string>
+    <string name="error_dialer_failed">Couldn\'t open the dialer</string>
+</resources>

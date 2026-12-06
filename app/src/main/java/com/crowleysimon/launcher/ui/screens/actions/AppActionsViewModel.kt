@@ -119,7 +119,8 @@ class AppActionsViewModel @Inject constructor(
         filtered: Set<String>,
     ): List<AppAction> = buildList {
         val pinned = Slots.slotOf(slots, entry.packageName) != null
-        add(if (pinned) AppAction.RemoveSlot else AppAction.AssignSlot)
+        add(AppAction.AssignSlot)
+        if (pinned) add(AppAction.RemoveSlot)
         add(AppAction.Rename)
         if (entry.label != entry.installedLabel) add(AppAction.ResetName)
         add(AppAction.Hide)

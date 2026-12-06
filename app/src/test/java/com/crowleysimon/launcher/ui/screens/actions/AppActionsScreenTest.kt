@@ -200,12 +200,13 @@ class AppActionsScreenTest {
         }
         setContent()
 
-        compose.onNodeWithText("1 ${str(R.string.action_remove_slot, 3)}").assertExists()
+        compose.onNodeWithText("1 ${str(R.string.action_move_to_slot)}").assertExists()
+        compose.onNodeWithText("2 ${str(R.string.action_remove_slot, 3)}").assertExists()
         // Rename stays; Reset name is added after it for the custom label.
-        compose.onNodeWithText("2 ${str(R.string.action_rename)}").assertExists()
-        compose.onNodeWithText("3 ${str(R.string.action_reset_name)}").assertExists()
-        compose.onNodeWithText("5 ${str(R.string.action_allow_notifications)}").assertExists()
-        // The old rows must be gone, not merely reordered.
+        compose.onNodeWithText("3 ${str(R.string.action_rename)}").assertExists()
+        compose.onNodeWithText("4 ${str(R.string.action_reset_name)}").assertExists()
+        compose.onNodeWithText("6 ${str(R.string.action_allow_notifications)}").assertExists()
+        // The unpinned "Assign to slot" label must be gone, not merely reordered.
         compose.onNodeWithText(str(R.string.action_assign_slot)).assertDoesNotExist()
     }
 

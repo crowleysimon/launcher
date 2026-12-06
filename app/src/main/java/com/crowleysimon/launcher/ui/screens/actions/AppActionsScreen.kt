@@ -188,7 +188,11 @@ private fun actionLabel(
     pinnedSlot: Int?,
     notificationAccessGranted: Boolean,
 ): String = when (action) {
-    AppAction.AssignSlot -> stringResource(R.string.action_assign_slot)
+    AppAction.AssignSlot -> if (pinnedSlot != null) {
+        stringResource(R.string.action_move_to_slot)
+    } else {
+        stringResource(R.string.action_assign_slot)
+    }
     AppAction.RemoveSlot -> stringResource(R.string.action_remove_slot, pinnedSlot ?: 0)
     AppAction.Rename -> stringResource(R.string.action_rename)
     AppAction.ResetName -> stringResource(R.string.action_reset_name)

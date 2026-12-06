@@ -37,6 +37,7 @@
     <!-- App actions -->
     <string name="title_app_actions">App actions</string>
     <string name="action_assign_slot">Assign to slot</string>
+    <string name="action_move_to_slot">Move to slot</string>
     <string name="action_remove_slot">Remove from slot %1$d</string>
     <string name="action_hide">Hide</string>
     <string name="action_filter_notifications">Filter notifications</string>

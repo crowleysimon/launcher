@@ -172,13 +172,47 @@ class AppActionsViewModelTest {
         }
 
     @Test
-    fun `pinned app offers remove instead of assign`() = runTest(mainDispatcher) {
+    fun `pinned app offers move and remove slot`() = runTest(mainDispatcher) {
         catalogue(app("com.a.camera", "Camera"))
         settings.assignSlot(3, "com.a.camera")
         viewModel.bind("com.a.camera")
         runCurrent()
 
-        assertEquals(AppAction.RemoveSlot, viewModel.state.value.actions.first())
+        assertEquals(
+            listOf(
+                AppAction.AssignSlot,
+                AppAction.RemoveSlot,
+                AppAction.Rename,
+                AppAction.Hide,
+                AppAction.FilterNotifications,
+                AppAction.AppInfo,
+                AppAction.Uninstall,
+            ),
+            viewModel.state.value.actions,
+        )
+    }
+
+    @Test
+    fun `pinned app can move to another slot without duplicating the pin`() = runTest(mainDispatcher) {
+        catalogue(app("com.a.camera", "Camera"))
+        settings.assignSlot(3, "com.a.camera")
+        viewModel.bind("com.a.camera")
+        runCurrent()
+
+        // Move is exposed alongside remove.
+        assertTrue(AppAction.AssignSlot in viewModel.state.value.actions)
+        viewModel.activate(AppAction.AssignSlot)
+        runCurrent()
+
+        // Picking another slot (as the picker does) moves the existing pin.
+        settings.assignSlot(7, "com.a.camera")
+        runCurrent()
+
+        assertEquals(8, viewModel.state.value.pinnedSlot)
+        val slots = settings.slots.first()
+        assertEquals("com.a.camera", slots[7])
+        assertNull(slots[3])
+        assertEquals(1, slots.count { it == "com.a.camera" })
     }
 
     @Test

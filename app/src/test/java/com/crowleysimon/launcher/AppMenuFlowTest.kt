@@ -159,7 +159,9 @@ class AppMenuFlowTest {
     fun `a user's app's menu does have a sixth row that asks before uninstalling`() {
         openMenuFor(CAMERA_QUERY, "Remove from slot 3")
 
-        dispatch(KeyEvent.KEYCODE_6)
+        // Pinned user app has 7 rows: Move to slot, Remove from slot, Rename,
+        // Hide, Filter notifications, App info, Uninstall.
+        dispatch(KeyEvent.KEYCODE_7)
 
         composeRule.waitUntilExactlyOneExists(hasText("Uninstall?"), 5_000)
         assertTrue("the confirm must come before any launch", TestDoubles.appLauncher.launched.isEmpty())
@@ -182,17 +184,17 @@ class AppMenuFlowTest {
     fun `resetting the name brings the installed one back`() {
         openMenuFor(CAMERA_QUERY, "Remove from slot 3")
 
-        dispatch(KeyEvent.KEYCODE_2)
+        dispatch(KeyEvent.KEYCODE_3)
         composeRule.waitUntilExactlyOneExists(hasText("Rename app"), 5_000)
         composeRule.onNode(hasSetTextAction()).performTextReplacement("Photo")
         composeRule.onNodeWithTag("hint-OK").performClick()
         composeRule.waitUntilExactlyOneExists(hasText("Reset name", substring = true), 5_000)
         assertEquals("Photo", labels()["com.example.camera"])
 
-        // Row 2 is still Rename and row 3 is Reset name, but the digit must
+        // Row 3 is still Rename and row 4 is Reset name, but the digit must
         // only ask: the label survives the first press and the dialog has to
         // be confirmed.
-        dispatch(KeyEvent.KEYCODE_3)
+        dispatch(KeyEvent.KEYCODE_4)
 
         composeRule.waitUntilExactlyOneExists(hasText("Reset name?"), 5_000)
         assertEquals("the label must survive the first press", "Photo", labels()["com.example.camera"])
@@ -218,25 +220,25 @@ class AppMenuFlowTest {
     @Test
     fun `saving the installed name is the same as resetting it`() {
         openMenuFor(CAMERA_QUERY, "Remove from slot 3")
-        dispatch(KeyEvent.KEYCODE_2)
+        dispatch(KeyEvent.KEYCODE_3)
         composeRule.waitUntilExactlyOneExists(hasText("Rename app"), 5_000)
         composeRule.onNode(hasSetTextAction()).performTextReplacement("Camera")
         composeRule.onNodeWithTag("hint-OK").performClick()
 
         // Typing the installed name is not a rename, so the label goes away.
-        composeRule.waitUntilExactlyOneExists(hasText("2 Rename"), 5_000)
+        composeRule.waitUntilExactlyOneExists(hasText("3 Rename"), 5_000)
         assertNull(labels()["com.example.camera"])
     }
 
     @Test
     fun `clearing the field empties the custom name`() {
         openMenuFor(CAMERA_QUERY, "Remove from slot 3")
-        dispatch(KeyEvent.KEYCODE_2)
+        dispatch(KeyEvent.KEYCODE_3)
         composeRule.waitUntilExactlyOneExists(hasText("Rename app"), 5_000)
         composeRule.onNode(hasSetTextAction()).performTextReplacement("")
         composeRule.onNodeWithTag("hint-OK").performClick()
 
-        composeRule.waitUntilExactlyOneExists(hasText("2 Rename"), 5_000)
+        composeRule.waitUntilExactlyOneExists(hasText("3 Rename"), 5_000)
         assertNull(labels()["com.example.camera"])
     }
 
@@ -244,12 +246,12 @@ class AppMenuFlowTest {
     fun `cancelling the rename leaves the name alone`() {
         openMenuFor(CAMERA_QUERY, "Remove from slot 3")
 
-        dispatch(KeyEvent.KEYCODE_2)
+        dispatch(KeyEvent.KEYCODE_3)
         composeRule.waitUntilExactlyOneExists(hasText("Rename app"), 5_000)
         composeRule.onNode(hasSetTextAction()).performTextReplacement("Photo")
         dispatch(KeyEvent.KEYCODE_BACK)
 
-        composeRule.waitUntilExactlyOneExists(hasText("2 Rename"), 5_000)
+        composeRule.waitUntilExactlyOneExists(hasText("3 Rename"), 5_000)
         assertNull("Back must not save the field", labels()["com.example.camera"])
     }
 

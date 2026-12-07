@@ -208,8 +208,14 @@ class AppActionsFlowTest {
         dispatch(KeyEvent.KEYCODE_STAR)
         composeRule.waitUntilExactlyOneExists(hasText("Remove from slot 1", substring = true), 5_000)
 
-        dispatch(KeyEvent.KEYCODE_1)
+        dispatch(KeyEvent.KEYCODE_2)
 
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("Remove from slot 1", substring = true)
+                .fetchSemanticsNodes()
+                .isEmpty()
+        }
+        dispatch(KeyEvent.KEYCODE_DPAD_UP)
         composeRule.waitUntilExactlyOneExists(hasText("Assign to slot", substring = true), 5_000)
         assertNull(slot(0))
         // Back on the grid the tile is a placeholder again.
@@ -536,7 +542,7 @@ class AppActionsFlowTest {
         dispatch(KeyEvent.KEYCODE_STAR)
         composeRule.waitUntilExactlyOneExists(hasText("Remove from slot 1", substring = true), 5_000)
 
-        dispatch(KeyEvent.KEYCODE_2)
+        dispatch(KeyEvent.KEYCODE_3)
         composeRule.waitUntilExactlyOneExists(hasText("Rename app"), 5_000)
         composeRule.onNode(hasSetTextAction()).performTextReplacement("Photo")
         composeRule.onNodeWithTag("hint-OK").performClick()

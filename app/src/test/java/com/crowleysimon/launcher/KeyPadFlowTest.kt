@@ -431,13 +431,14 @@ class KeyPadFlowTest {
         // Camera is pinned to slot 1, so the menu opens on "Remove from slot 1".
         composeRule.waitUntilExactlyOneExists(hasText("Remove from slot 1", substring = true), 5_000)
 
-        // Menu rows: 1 remove from slot, 2 rename, 3 hide, 4 filter, 5 app info,
-        // 6 uninstall. App info is the one that launches something countable.
-        hold(KeyEvent.KEYCODE_5)
+        // Menu rows: 1 move to slot, 2 remove from slot, 3 rename, 4 hide,
+        // 5 filter, 6 app info, 7 uninstall. App info is the one that launches
+        // something countable.
+        hold(KeyEvent.KEYCODE_6)
 
         awaitLaunch()
         assertEquals(
-            "a held 5 must not re-run the action once per repeat",
+            "a held 6 must not re-run the action once per repeat",
             1,
             TestDoubles.appLauncher.launched.size,
         )

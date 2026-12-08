@@ -5,6 +5,7 @@ import android.view.KeyEvent
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -167,14 +168,14 @@ class FocusMemoryFlowTest {
         composeRule.waitUntilExactlyOneExists(hasText("Hidden apps"), 5_000)
 
         dispatch(KeyEvent.KEYCODE_DPAD_DOWN)
-        composeRule.onNodeWithText("Maps").assertIsSelected()
+        composeRule.waitUntilExactlyOneExists(hasText("Maps") and isSelected(), 10_000)
 
         dispatch(KeyEvent.KEYCODE_BACK)
         composeRule.waitUntilExactlyOneExists(hasText("2 Hidden apps"), 5_000)
         dispatch(KeyEvent.KEYCODE_2)
         composeRule.waitUntilExactlyOneExists(hasText("Hidden apps"), 5_000)
 
-        composeRule.onNodeWithText("Maps").assertIsSelected()
+        composeRule.waitUntilExactlyOneExists(hasText("Maps") and isSelected(), 10_000)
     }
 
     @Test

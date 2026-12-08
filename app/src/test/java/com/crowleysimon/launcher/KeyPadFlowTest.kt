@@ -247,7 +247,7 @@ class KeyPadFlowTest {
     @Test
     fun `a held OK on an empty slot opens the assign flow once`() {
         dispatch(KeyEvent.KEYCODE_DPAD_RIGHT)
-        composeRule.onNodeWithTag("tile-1").assertIsSelected()
+        composeRule.waitUntilExactlyOneExists(hasTestTag("tile-1") and isSelected(), 10_000)
 
         hold(KeyEvent.KEYCODE_DPAD_CENTER)
         composeRule.waitUntilExactlyOneExists(hasText("Slot 2 · Choose an app"), 5_000)

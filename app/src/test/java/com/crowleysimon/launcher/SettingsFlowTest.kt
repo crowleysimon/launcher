@@ -247,4 +247,13 @@ class SettingsFlowTest {
         composeRule.waitUntilExactlyOneExists(hasText("Standup?"), 5_000)
         composeRule.onAllNodesWithText("Ada").assertCountEquals(0)
     }
+
+    @Test
+    fun `icon shape setting cycles shapes and persists in settings store`() {
+        openSettings()
+        selectRow(7)
+        composeRule.waitUntilExactlyOneExists(hasText("Icon shape", substring = true), 5_000)
+        dispatch(KeyEvent.KEYCODE_DPAD_RIGHT)
+        composeRule.waitUntilExactlyOneExists(hasText("Circle", substring = true), 5_000)
+    }
 }

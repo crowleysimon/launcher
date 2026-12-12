@@ -196,6 +196,14 @@ class SettingsStore(private val prefs: DataStore<Preferences>) {
         prefs.edit { stored -> stored[WALLPAPER_DIM_KEY] = fraction }
     }
 
+    val iconShape: Flow<IconShape> = prefs.data.map { stored ->
+        IconShape.parseOrNull(stored[ICON_SHAPE_KEY]) ?: IconShape.DEFAULT
+    }
+
+    suspend fun setIconShape(shape: IconShape) {
+        prefs.edit { stored -> stored[ICON_SHAPE_KEY] = shape.name }
+    }
+
     /** Custom app names, keyed by package; absent packages use the installed name. */
     val labels: Flow<Map<String, String>> = prefs.data.map { stored ->
         stored.asMap()
@@ -230,5 +238,6 @@ class SettingsStore(private val prefs: DataStore<Preferences>) {
         val HINT_BAR_STYLE_KEY = stringPreferencesKey("hint_bar_style")
         val THEME_MODE_KEY = stringPreferencesKey("theme_mode")
         val WALLPAPER_DIM_KEY = floatPreferencesKey("wallpaper_dim")
+        val ICON_SHAPE_KEY = stringPreferencesKey("icon_shape")
     }
 }

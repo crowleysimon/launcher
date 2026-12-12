@@ -7,6 +7,7 @@ import com.crowleysimon.launcher.notifications.NotificationLog
 import com.crowleysimon.launcher.settings.EmptyFamilyPreferencesSource
 import com.crowleysimon.launcher.settings.FamilyPreferencesSource
 import com.crowleysimon.launcher.settings.HintBarStyle
+import com.crowleysimon.launcher.settings.IconShape
 import com.crowleysimon.launcher.settings.SettingsStore
 import com.crowleysimon.launcher.settings.WallpaperDims
 import com.crowleysimon.launcher.settings.resolveHintBarStyle
@@ -38,6 +39,7 @@ data class SettingsUiState(
     val hintBarFollowsFamily: Boolean = false,
     val canResetHintBarToFamily: Boolean = false,
     val wallpaperDim: Float = WallpaperDims.DEFAULT,
+    val iconShape: IconShape = IconShape.DEFAULT,
 )
 
 sealed interface SettingsEvent {
@@ -65,6 +67,7 @@ class SettingsViewModel @Inject constructor(
         val hintBarFollowsFamily: Boolean,
         val canResetHintBarToFamily: Boolean,
         val wallpaperDim: Float,
+        val iconShape: IconShape,
         val logCount: Int,
     )
 
@@ -78,13 +81,15 @@ class SettingsViewModel @Inject constructor(
                 settings.hintBarStyleOverride,
                 familyPreferences.preferences,
                 settings.wallpaperDim,
+                settings.iconShape,
                 log?.entries ?: flowOf(emptyList()),
-            ) { localOverride, family, dim, entries ->
+            ) { localOverride, family, dim, iconShape, entries ->
                 AppearanceSlice(
                     hintBarStyle = resolveHintBarStyle(localOverride, family),
                     hintBarFollowsFamily = localOverride == null && family != null,
                     canResetHintBarToFamily = localOverride != null && family != null,
                     wallpaperDim = dim,
+                    iconShape = iconShape,
                     logCount = entries.size,
                 )
             },
@@ -99,6 +104,7 @@ class SettingsViewModel @Inject constructor(
                 hintBarFollowsFamily = appearance.hintBarFollowsFamily,
                 canResetHintBarToFamily = appearance.canResetHintBarToFamily,
                 wallpaperDim = appearance.wallpaperDim,
+                iconShape = appearance.iconShape,
             )
         }.stateIn(viewModelScope, SharingStarted.Eagerly, SettingsUiState())
 
@@ -122,6 +128,8 @@ class SettingsViewModel @Inject constructor(
                 4 -> cycleHintBarStyle(1)
 
                 5 -> cycleWallpaperDim(1)
+
+                6 -> cycleIconShape(1)
             }
         }
     }
@@ -156,6 +164,14 @@ class SettingsViewModel @Inject constructor(
                 settings.setWallpaperDim(
                     WallpaperDims.step(settings.wallpaperDim.first(), direction),
                 )
+            }
+        }
+    }
+
+    fun cycleIconShape(direction: Int) {
+        viewModelScope.launch {
+            settingLock.withLock {
+                settings.setIconShape(settings.iconShape.first().step(direction))
             }
         }
     }

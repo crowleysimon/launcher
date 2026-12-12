@@ -30,6 +30,7 @@ import com.crowleysimon.family.ui.input.numberedSemantics
 import com.crowleysimon.family.ui.input.shortcutNumberFor
 import com.crowleysimon.launcher.R
 import com.crowleysimon.launcher.settings.HintBarStyle
+import com.crowleysimon.launcher.settings.IconShape
 import kotlin.math.roundToInt
 import com.crowleysimon.launcher.ui.nav.Navigator
 import com.crowleysimon.launcher.ui.nav.Screen
@@ -57,11 +58,12 @@ fun SettingsScreen(
         onCycleStyle = viewModel::cycleHintBarStyle,
         onResetStyle = viewModel::resetHintBarStyle,
         onCycleDim = viewModel::cycleWallpaperDim,
+        onCycleIconShape = viewModel::cycleIconShape,
         onClose = { navigator.pop() },
     )
 }
 
-/** Rows are addressed by index: 0 default home, 1 hidden apps, 2 notification filter, 3 notification log, 4 hint bar, 5 wallpaper dim. */
+/** Rows are addressed by index: 0 default home, 1 hidden apps, 2 notification filter, 3 notification log, 4 hint bar, 5 wallpaper dim, 6 icon shape. */
 private data class SettingsRow(val index: Int, val label: String)
 
 @Composable
@@ -73,6 +75,7 @@ fun SettingsContent(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
     onResetStyle: () -> Unit = {},
+    onCycleIconShape: (Int) -> Unit = {},
 ) {
     var selected by rememberSaveable { mutableIntStateOf(0) }
     val rows = listOf(
@@ -82,6 +85,7 @@ fun SettingsContent(
         SettingsRow(3, stringResource(R.string.settings_notification_log)),
         SettingsRow(4, stringResource(R.string.settings_hint_bar)),
         SettingsRow(5, stringResource(R.string.settings_wallpaper_dim)),
+        SettingsRow(6, stringResource(R.string.settings_icon_shape)),
     )
 
     Column(
@@ -117,6 +121,11 @@ fun SettingsContent(
 
                     5 -> {
                         onCycleDim(direction)
+                        true
+                    }
+
+                    6 -> {
+                        onCycleIconShape(direction)
                         true
                     }
 
@@ -156,6 +165,10 @@ fun SettingsContent(
 
                 5 -> listOf(
                     Hint("◀▶", stringResource(R.string.hint_change), onClick = { onCycleDim(1) }),
+                )
+
+                6 -> listOf(
+                    Hint("◀▶", stringResource(R.string.hint_change), onClick = { onCycleIconShape(1) }),
                 )
 
                 else -> emptyList()
@@ -211,6 +224,14 @@ private fun settingsValue(row: SettingsRow, state: SettingsUiState): String = wh
         stringResource(R.string.dim_off)
     } else {
         stringResource(R.string.dim_percent, (state.wallpaperDim * 100).roundToInt())
+    }
+
+    6 -> when (state.iconShape) {
+        IconShape.ROUNDED_SQUARE -> stringResource(R.string.icon_shape_rounded_square)
+        IconShape.CIRCLE -> stringResource(R.string.icon_shape_circle)
+        IconShape.SQUIRCLE -> stringResource(R.string.icon_shape_squircle)
+        IconShape.SQUARE -> stringResource(R.string.icon_shape_square)
+        IconShape.TEARDROP -> stringResource(R.string.icon_shape_teardrop)
     }
 
     else -> ""

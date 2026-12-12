@@ -91,6 +91,12 @@
     </plurals>
     <string name="settings_hint_bar">Hint bar</string>
     <string name="settings_wallpaper_dim">Wallpaper dim</string>
+    <string name="settings_icon_shape">Icon shape</string>
+    <string name="icon_shape_rounded_square">Rounded square</string>
+    <string name="icon_shape_circle">Circle</string>
+    <string name="icon_shape_squircle">Squircle</string>
+    <string name="icon_shape_square">Square</string>
+    <string name="icon_shape_teardrop">Teardrop</string>
     <string name="dim_off">Off</string>
     <string name="dim_percent">%1$d%%</string>
     <string name="hint_style_default">Default</string>

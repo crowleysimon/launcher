@@ -1,10 +1,14 @@
 package com.crowleysimon.launcher.apps
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
 import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.graphics.createBitmap
 import androidx.core.graphics.drawable.toBitmap
 import com.crowleysimon.launcher.di.IoDispatcher
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -56,11 +60,39 @@ class PackageIconLoader @Inject constructor(
         return withContext(io) {
             permits.withPermit {
                 cache.get(key) ?: source.drawable(packageName)
-                    ?.toBitmap(width = ICON_PX, height = ICON_PX)
+                    ?.renderFullBleed(ICON_PX)
                     ?.asImageBitmap()
                     ?.also { cache.put(key, it) }
             }
         }
+    }
+
+    /**
+     * Renders [AdaptiveIconDrawable] background + foreground layers unmasked so
+     * Compose can clip them to any user-selected [com.crowleysimon.launcher.settings.IconShape]
+     * without transparent corner cutouts left over from the ROM's default mask.
+     */
+    private fun Drawable.renderFullBleed(sizePx: Int): Bitmap {
+        if (this !is AdaptiveIconDrawable) {
+            return toBitmap(width = sizePx, height = sizePx)
+        }
+        val bitmap = createBitmap(sizePx, sizePx)
+        val canvas = Canvas(bitmap)
+        // Adaptive icon layers are 108dp for a 72dp viewport (18dp bleed per side = 0.25 * viewport).
+        val bleed = sizePx / 4
+        val left = -bleed
+        val top = -bleed
+        val right = sizePx + bleed
+        val bottom = sizePx + bleed
+        background?.let { bg ->
+            bg.setBounds(left, top, right, bottom)
+            bg.draw(canvas)
+        }
+        foreground?.let { fg ->
+            fg.setBounds(left, top, right, bottom)
+            fg.draw(canvas)
+        }
+        return bitmap
     }
 
     private companion object {

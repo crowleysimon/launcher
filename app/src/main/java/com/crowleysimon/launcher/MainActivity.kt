@@ -18,6 +18,8 @@ import com.crowleysimon.family.ui.prefs.FamilyThemeMode
 import com.crowleysimon.launcher.apps.AppLauncher
 import com.crowleysimon.launcher.apps.InstalledAppsRepository
 import com.crowleysimon.launcher.settings.FamilyPreferencesSource
+import com.crowleysimon.launcher.settings.IconShape
+import com.crowleysimon.launcher.settings.LocalIconShape
 import com.crowleysimon.launcher.settings.SettingsStore
 import com.crowleysimon.launcher.settings.WallpaperDims
 import com.crowleysimon.launcher.settings.resolveHintBarStyle
@@ -88,6 +90,8 @@ class MainActivity : ComponentActivity() {
                 .collectAsStateWithLifecycle(initialValue = null)
             val wallpaperDim by settings.wallpaperDim
                 .collectAsStateWithLifecycle(initialValue = WallpaperDims.DEFAULT)
+            val iconShape by settings.iconShape
+                .collectAsStateWithLifecycle(initialValue = IconShape.DEFAULT)
 
             val darkTheme = when (resolveThemeMode(localThemeMode, familyPrefs)) {
                 FamilyThemeMode.SYSTEM -> isSystemInDarkTheme()
@@ -100,6 +104,7 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(
                     LocalAppController provides controller,
                     LocalFamilyHintBarStyle provides effectiveHintBarStyle.toFamily(),
+                    LocalIconShape provides iconShape,
                 ) {
                     LauncherRoot(
                         navigator = navigator,

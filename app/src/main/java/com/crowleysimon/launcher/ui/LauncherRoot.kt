@@ -113,7 +113,10 @@ fun LauncherRoot(
                 }
 
                 Screen.Settings -> stateHolder.SaveableStateProvider(screen.saveKey()) {
-                    com.crowleysimon.launcher.ui.screens.settings.SettingsScreen(navigator = navigator)
+                    com.crowleysimon.launcher.ui.screens.settings.SettingsScreen(
+                        navigator = navigator,
+                        controller = controller,
+                    )
                 }
 
                 Screen.HiddenApps -> stateHolder.SaveableStateProvider(screen.saveKey()) {

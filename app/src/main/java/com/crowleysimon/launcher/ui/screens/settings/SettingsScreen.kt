@@ -7,9 +7,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -32,6 +35,9 @@ import com.crowleysimon.launcher.R
 import com.crowleysimon.launcher.settings.HintBarStyle
 import com.crowleysimon.launcher.settings.IconShape
 import kotlin.math.roundToInt
+import com.crowleysimon.launcher.ui.LocalAppController
+import com.crowleysimon.launcher.ui.nav.AppController
+import com.crowleysimon.launcher.ui.nav.HardwareKey
 import com.crowleysimon.launcher.ui.nav.Navigator
 import com.crowleysimon.launcher.ui.nav.Screen
 
@@ -39,6 +45,7 @@ import com.crowleysimon.launcher.ui.nav.Screen
 fun SettingsScreen(
     navigator: Navigator,
     viewModel: SettingsViewModel = hiltViewModel(),
+    controller: AppController? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
 
@@ -60,6 +67,7 @@ fun SettingsScreen(
         onCycleDim = viewModel::cycleWallpaperDim,
         onCycleIconShape = viewModel::cycleIconShape,
         onClose = { navigator.pop() },
+        controller = controller,
     )
 }
 
@@ -76,8 +84,27 @@ fun SettingsContent(
     modifier: Modifier = Modifier,
     onResetStyle: () -> Unit = {},
     onCycleIconShape: (Int) -> Unit = {},
+    controller: AppController? = null,
 ) {
     var selected by rememberSaveable { mutableIntStateOf(0) }
+    val latestSelected by rememberUpdatedState(selected)
+    val latestCanReset by rememberUpdatedState(state.canResetHintBarToFamily)
+    val latestOnReset by rememberUpdatedState(onResetStyle)
+
+    if (controller != null) {
+        val owner = remember { Any() }
+        DisposableEffect(controller) {
+            controller.setKeyOverride(owner) { key ->
+                if (key == HardwareKey.Star && latestSelected == 4 && latestCanReset) {
+                    latestOnReset()
+                    true
+                } else {
+                    false
+                }
+            }
+            onDispose { controller.clearKeyOverride(owner) }
+        }
+    }
     val rows = listOf(
         SettingsRow(0, stringResource(R.string.settings_default_home)),
         SettingsRow(1, stringResource(R.string.settings_hidden_apps)),

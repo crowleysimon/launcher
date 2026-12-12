@@ -192,6 +192,46 @@ class FamilyPreferencesIntegrationTest {
         compose.runOnIdle { assertTrue(resetCalled) }
     }
 
+    @Test
+    fun `SettingsContent hardware Star resets Hint bar via AppController when row 4 is selected`() {
+        var resetCalled = false
+        val nav = com.crowleysimon.launcher.ui.nav.Navigator().apply {
+            push(com.crowleysimon.launcher.ui.nav.Screen.Settings)
+        }
+        val controller = com.crowleysimon.launcher.ui.nav.AppController(nav)
+        compose.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(LocalFamilyHintBarStyle provides FamilyHintBarStyle.DEFAULT) {
+                    SettingsContent(
+                        state = SettingsUiState(
+                            hintBarStyle = HintBarStyle.COMPACT,
+                            hintBarFollowsFamily = false,
+                            canResetHintBarToFamily = true,
+                        ),
+                        onActivate = {},
+                        onCycleStyle = {},
+                        onCycleDim = {},
+                        onClose = {},
+                        onResetStyle = { resetCalled = true },
+                        controller = controller,
+                    )
+                }
+            }
+        }
+
+        // On row 0, Star is not consumed.
+        assertFalse(controller.handleKey(com.crowleysimon.launcher.ui.nav.HardwareKey.Star))
+        assertFalse(resetCalled)
+
+        // Move focus to row 4 ("Hint bar"), then dispatch hardware Star.
+        repeat(4) {
+            compose.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
+        }
+        compose.waitForIdle()
+        assertTrue(controller.handleKey(com.crowleysimon.launcher.ui.nav.HardwareKey.Star))
+        assertTrue(resetCalled)
+    }
+
     class FakeFamilyPrefsProvider : ContentProvider() {
         companion object {
             var theme: String = "SYSTEM"

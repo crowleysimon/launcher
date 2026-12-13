@@ -79,17 +79,25 @@ class RenameViewModel @Inject constructor(
         selection.value = value.coerceIn(0, text.value.length)
     }
 
+    private var saving = false
+
     fun save() {
         val pkg = packageName.value ?: return
+        if (saving) return
+        saving = true
         viewModelScope.launch {
-            val trimmed = text.value.trim()
-            val installed = repository.entry(pkg)?.installedLabel ?: pkg
-            if (trimmed.isEmpty() || trimmed == installed) {
-                settings.clearLabel(pkg)
-            } else {
-                settings.setLabel(pkg, trimmed)
+            try {
+                val trimmed = text.value.trim()
+                val installed = repository.entry(pkg)?.installedLabel ?: pkg
+                if (trimmed.isEmpty() || trimmed == installed) {
+                    settings.clearLabel(pkg)
+                } else {
+                    settings.setLabel(pkg, trimmed)
+                }
+                _events.send(RenameEvent.Saved)
+            } finally {
+                saving = false
             }
-            _events.send(RenameEvent.Saved)
         }
     }
 

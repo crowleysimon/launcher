@@ -97,10 +97,11 @@ fun RenameContent(
             // whenever OK arrives as a plain key rather than an IME action.
             .onPreviewKeyEvent { event ->
                 if (event.type == KeyEventType.KeyDown &&
-                    event.nativeKeyEvent.repeatCount == 0 &&
                     (event.key == Key.DirectionCenter || event.key == Key.Enter)
                 ) {
-                    onSave()
+                    if (event.nativeKeyEvent.repeatCount == 0) {
+                        onSave()
+                    }
                     true
                 } else {
                     false

@@ -7,6 +7,8 @@ import javax.inject.Inject
 class Navigator @Inject constructor() {
     private val stack: SnapshotStateList<Screen> = mutableStateListOf(Screen.Home)
 
+    var onPop: ((Screen) -> Unit)? = null
+
     val current: Screen get() = stack.last()
     val canGoBack: Boolean get() = stack.size > 1
 
@@ -16,22 +18,31 @@ class Navigator @Inject constructor() {
 
     fun pop(): Boolean {
         if (stack.size <= 1) return false
-        stack.removeAt(stack.lastIndex)
+        val popped = stack.removeAt(stack.lastIndex)
+        onPop?.invoke(popped)
         return true
     }
 
     fun replaceTop(screen: Screen) {
+        val previous = stack[stack.lastIndex]
         stack[stack.lastIndex] = screen
+        if (previous.saveKey() != screen.saveKey()) {
+            onPop?.invoke(previous)
+        }
     }
 
     fun popToRoot() {
-        while (stack.size > 1) stack.removeAt(stack.lastIndex)
+        while (stack.size > 1) {
+            val popped = stack.removeAt(stack.lastIndex)
+            onPop?.invoke(popped)
+        }
     }
 
     /** Pops until the top screen matches, leaving the root in place at worst. */
     fun popUntil(predicate: (Screen) -> Boolean) {
         while (stack.size > 1 && !predicate(stack.last())) {
-            stack.removeAt(stack.lastIndex)
+            val popped = stack.removeAt(stack.lastIndex)
+            onPop?.invoke(popped)
         }
     }
 

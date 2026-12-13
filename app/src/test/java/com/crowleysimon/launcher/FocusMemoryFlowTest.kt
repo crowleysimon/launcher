@@ -2,6 +2,7 @@ package com.crowleysimon.launcher
 
 import android.content.Intent
 import android.view.KeyEvent
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -120,7 +121,7 @@ class FocusMemoryFlowTest {
     }
 
     @Test
-    fun `settings restores its focused row on revisit`() {
+    fun `settings resets its focused row after being popped`() {
         openSettings()
 
         dispatch(KeyEvent.KEYCODE_DPAD_DOWN)
@@ -132,11 +133,11 @@ class FocusMemoryFlowTest {
 
         openSettings()
 
-        composeRule.onNodeWithText("3 Notification filter", substring = true).assertIsSelected()
+        composeRule.onNodeWithText("1 Default home", substring = true).assertIsSelected()
     }
 
     @Test
-    fun `app actions restores its focused row on revisit`() {
+    fun `app actions resets its focused row after being popped`() {
         dispatch(KeyEvent.KEYCODE_POUND)
         composeRule.waitUntilExactlyOneExists(hasText("Type digits to search"), 5_000)
         dispatch(KeyEvent.KEYCODE_STAR)
@@ -149,15 +150,13 @@ class FocusMemoryFlowTest {
         dispatch(KeyEvent.KEYCODE_BACK)
         composeRule.waitUntilExactlyOneExists(hasText("Type digits to search"), 5_000)
         dispatch(KeyEvent.KEYCODE_STAR)
-        // On re-entry the list is scrolled to the restored row, so the wait is
-        // for that row, not for the first one.
-        composeRule.waitUntilExactlyOneExists(hasText("3 Hide", substring = true), 5_000)
+        composeRule.waitUntilExactlyOneExists(hasText("Assign to slot", substring = true), 5_000)
 
-        composeRule.onNodeWithText("3 Hide", substring = true).assertIsSelected()
+        composeRule.onNodeWithText("1 Assign to slot", substring = true).assertIsSelected()
     }
 
     @Test
-    fun `hidden apps restores its focused row on revisit`() {
+    fun `hidden apps resets its focused row after being popped`() {
         onStore(pump) {
             settings.hide(CAMERA)
             settings.hide(MAPS)
@@ -175,11 +174,11 @@ class FocusMemoryFlowTest {
         dispatch(KeyEvent.KEYCODE_2)
         composeRule.waitUntilExactlyOneExists(hasText("Hidden apps"), 5_000)
 
-        composeRule.waitUntilExactlyOneExists(hasText("Maps") and isSelected(), 10_000)
+        composeRule.waitUntilExactlyOneExists(hasText("Camera") and isSelected(), 10_000)
     }
 
     @Test
-    fun `the notification filter restores its focused row on revisit`() {
+    fun `the notification filter resets its focused row after being popped`() {
         openFilterFromSettings()
 
         // Access row, then Camera, then Maps.
@@ -192,11 +191,11 @@ class FocusMemoryFlowTest {
 
         openFilterFromSettings()
 
-        composeRule.onNodeWithText("Maps").assertIsSelected()
+        composeRule.onNodeWithText("Maps").assertIsNotSelected()
     }
 
     @Test
-    fun `the notification log restores its focused row on revisit`() {
+    fun `the notification log resets its focused row after being popped`() {
         TestDoubles.notificationLog.seed(
             FilteredNotification("k1", CAMERA, "Ada", "Lunch?", 1L),
             FilteredNotification("k2", MAPS, "Bo", "Standup?", 2L),
@@ -213,7 +212,7 @@ class FocusMemoryFlowTest {
         dispatch(KeyEvent.KEYCODE_0)
         composeRule.waitUntilExactlyOneExists(hasText("Ada"), 5_000)
 
-        composeRule.onNodeWithText("Standup?").assertIsSelected()
+        composeRule.onNodeWithText("Lunch?").assertIsSelected()
     }
 
     private companion object {

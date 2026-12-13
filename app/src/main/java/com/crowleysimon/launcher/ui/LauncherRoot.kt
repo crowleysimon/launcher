@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -59,6 +60,10 @@ fun LauncherRoot(
     }
 
     val stateHolder = rememberSaveableStateHolder()
+    DisposableEffect(navigator, stateHolder) {
+        navigator.onPop = { popped -> stateHolder.removeState(popped.saveKey()) }
+        onDispose { navigator.onPop = null }
+    }
     val onHome = navigator.current is Screen.Home
     LauncherSurface(onHome = onHome, wallpaperDim = wallpaperDim, darkTheme = darkTheme) {
         // Edge-to-edge is enabled in MainActivity; pad the content once at

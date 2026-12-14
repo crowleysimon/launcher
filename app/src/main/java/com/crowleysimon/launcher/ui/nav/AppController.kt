@@ -8,6 +8,7 @@ enum class HardwareKey { Call, Star, Pound }
  */
 class AppController(
     private val navigator: Navigator,
+    private val onCall: (() -> Unit)? = null,
 ) {
     var hardwareShortcutsEnabled: Boolean = true
 
@@ -66,9 +67,17 @@ class AppController(
         if (!hardwareShortcutsEnabled) return false
         if (keyOverride?.invoke(key) == true) return true
 
-        // Phone-wide defaults: `#` on Home opens the all-apps list (secondary),
-        // `*` opens Settings (the family's "more" key). HomeScreen overrides
-        // `*` with its two-row menu when a filled tile is focused.
+        // Phone-wide defaults: Call opens the dialer on every screen unless a
+        // screen overrides it (Home overrides Call so launch failures show on
+        // the grid) or disables shortcuts for an IME; `#` on Home opens the
+        // all-apps list (secondary), `*` opens Settings (the family's "more"
+        // key). HomeScreen overrides `*` with its two-row menu when a filled
+        // tile is focused.
+        if (key == HardwareKey.Call && onCall != null) {
+            onCall.invoke()
+            return true
+        }
+
         return when (navigator.current) {
             Screen.Home -> when (key) {
                 HardwareKey.Star -> {

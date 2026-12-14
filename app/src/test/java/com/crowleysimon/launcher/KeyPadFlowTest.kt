@@ -376,6 +376,49 @@ class KeyPadFlowTest {
         )
     }
 
+    private fun openSettings() {
+        dispatch(KeyEvent.KEYCODE_STAR)
+        composeRule.waitUntilExactlyOneExists(hasText("Launcher settings", substring = true), 5_000)
+        dispatch(KeyEvent.KEYCODE_DPAD_DOWN)
+        dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
+        composeRule.waitUntilExactlyOneExists(hasText("Default home", substring = true), 5_000)
+    }
+
+    @Test
+    fun `Call opens the dialer from Settings`() {
+        openSettings()
+
+        dispatch(KeyEvent.KEYCODE_CALL)
+
+        awaitLaunch()
+        assertEquals(Intent.ACTION_DIAL, TestDoubles.appLauncher.launched.single().action)
+    }
+
+    @Test
+    fun `a held Call on Settings opens the dialer once`() {
+        openSettings()
+
+        hold(KeyEvent.KEYCODE_CALL)
+
+        awaitLaunch()
+        assertEquals(
+            "a held Call on Settings must not re-open the dialer once per repeat",
+            1,
+            TestDoubles.appLauncher.launched.size,
+        )
+        assertEquals(Intent.ACTION_DIAL, TestDoubles.appLauncher.launched.single().action)
+    }
+
+    @Test
+    fun `Call opens the dialer from All apps`() {
+        openAllApps()
+
+        dispatch(KeyEvent.KEYCODE_CALL)
+
+        awaitLaunch()
+        assertEquals(Intent.ACTION_DIAL, TestDoubles.appLauncher.launched.single().action)
+    }
+
     @Test
     fun `a held direction keeps moving the selection on a list`() {
         openAllApps()

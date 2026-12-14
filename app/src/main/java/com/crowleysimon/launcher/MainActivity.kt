@@ -48,7 +48,11 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var familyPreferences: FamilyPreferencesSource
     @Inject lateinit var appLauncher: AppLauncher
 
-    private val controller: AppController by lazy { AppController(navigator) }
+    private val controller: AppController by lazy {
+        AppController(navigator) {
+            appLauncher.launchIntent(Intent(Intent.ACTION_DIAL))
+        }
+    }
 
     /**
      * The role request must come from this activity, without NEW_TASK: the

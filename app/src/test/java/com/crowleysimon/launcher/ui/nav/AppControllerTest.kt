@@ -62,4 +62,46 @@ class AppControllerTest {
         assertFalse(controller.handleDigit(1))
         assertFalse(controller.handleDpad(23, true))
     }
+
+    @Test
+    fun `call invokes global handler on home and non-home screens`() {
+        var calls = 0
+        val callController = AppController(navigator) { calls++ }
+
+        assertTrue(callController.handleKey(HardwareKey.Call))
+        assertEquals(1, calls)
+
+        navigator.push(Screen.Settings)
+        assertTrue(callController.handleKey(HardwareKey.Call))
+        assertEquals(2, calls)
+    }
+
+    @Test
+    fun `screen key override for call takes precedence over global handler`() {
+        var globalCalls = 0
+        var overrideCalls = 0
+        val callController = AppController(navigator) { globalCalls++ }
+        callController.setKeyOverride(this) { key ->
+            if (key == HardwareKey.Call) {
+                overrideCalls++
+                true
+            } else {
+                false
+            }
+        }
+
+        assertTrue(callController.handleKey(HardwareKey.Call))
+        assertEquals(1, overrideCalls)
+        assertEquals(0, globalCalls)
+    }
+
+    @Test
+    fun `hardware shortcuts gate global call handler`() {
+        var calls = 0
+        val callController = AppController(navigator) { calls++ }
+        callController.hardwareShortcutsEnabled = false
+
+        assertFalse(callController.handleKey(HardwareKey.Call))
+        assertEquals(0, calls)
+    }
 }

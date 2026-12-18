@@ -42,7 +42,9 @@ fun SlotPickerScreen(
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             when (event) {
-                SlotPickerEvent.Assigned -> navigator.popUntil { it is Screen.AllApps }
+                SlotPickerEvent.Assigned -> navigator.popUntil {
+                    it is Screen.AllApps && it.assignSlot == null
+                }
             }
         }
     }

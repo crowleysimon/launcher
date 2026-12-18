@@ -84,9 +84,9 @@ class SlotPickerScreenTest {
     private fun str(@StringRes id: Int, vararg args: Any): String = context.getString(id, *args)
 
     /** The screen only binds when the navigator is already on the picker. */
-    private fun setContent(packageName: String = CAMERA) {
+    private fun setContent(packageName: String = CAMERA, assignSlot: Int? = null) {
         navigator = Navigator().apply {
-            push(Screen.AllApps())
+            push(Screen.AllApps(assignSlot = assignSlot))
             push(Screen.SlotPicker(packageName))
         }
         val controller = AppController(navigator)
@@ -152,6 +152,19 @@ class SlotPickerScreenTest {
         compose.onNodeWithText("5 Camera").assertExists()
         // Assignment pops back to the all-apps list that sent us here.
         compose.runOnIdle { assertEquals(Screen.AllApps(), navigator.current) }
+    }
+
+    @Test
+    fun `choosing a slot from assign mode exits to home`() {
+        setContent(assignSlot = 8)
+
+        compose.onNodeWithText("5 ${str(R.string.slot_empty)}").performClick()
+
+        compose.waitUntil(TIMEOUT) {
+            runBlocking { settings.slots.first() }[4] == CAMERA
+        }
+        compose.waitForIdle()
+        compose.runOnIdle { assertEquals(Screen.Home, navigator.current) }
     }
 
     @Test

@@ -200,6 +200,33 @@ class AppActionsFlowTest {
     }
 
     @Test
+    fun `the slot picker exits to home and clears the query when opened from assign mode`() {
+        // OK on the empty first slot opens All apps in assign mode for slot 1.
+        dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
+        composeRule.waitUntilExactlyOneExists(hasText("Slot 1 · Choose an app"), 5_000)
+
+        dispatch(KeyEvent.KEYCODE_2)
+        dispatch(KeyEvent.KEYCODE_2)
+        composeRule.waitUntilExactlyOneExists(hasText("Camera"), 5_000)
+
+        dispatch(KeyEvent.KEYCODE_STAR)
+        composeRule.waitUntilExactlyOneExists(hasText("Assign to slot", substring = true), 5_000)
+
+        dispatch(KeyEvent.KEYCODE_1)
+        composeRule.waitUntilExactlyOneExists(hasText("1 Empty"), 5_000)
+
+        dispatch(KeyEvent.KEYCODE_3)
+
+        composeRule.waitUntilExactlyOneExists(hasTestTag("tile-0"), 5_000)
+        composeRule.waitUntilExactlyOneExists(hasText("3. Camera"), 5_000)
+        assertEquals("com.example.camera", slot(2))
+
+        // Reopening All apps starts with a cleared query.
+        openAllApps()
+        composeRule.waitUntilExactlyOneExists(hasText("Maps"), 5_000)
+    }
+
+    @Test
     fun `removing a pin frees the slot and flips the action back`() {
         onStore(pump) { settings.assignSlot(0, "com.example.camera") }
         composeRule.waitUntilExactlyOneExists(hasText("1. Camera"), 5_000)

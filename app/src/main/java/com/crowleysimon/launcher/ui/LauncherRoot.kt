@@ -18,12 +18,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.crowleysimon.launcher.ui.nav.AppController
 import com.crowleysimon.launcher.ui.nav.Navigator
 import com.crowleysimon.launcher.ui.nav.Screen
 import com.crowleysimon.launcher.ui.nav.saveKey
 import com.crowleysimon.launcher.ui.screens.allapps.AllAppsScreen
+import com.crowleysimon.launcher.ui.screens.allapps.AllAppsViewModel
 
 /** The app-wide controller, provided once in MainActivity. */
 val LocalAppController = staticCompositionLocalOf<AppController> { error("No app controller") }
@@ -60,8 +62,12 @@ fun LauncherRoot(
     }
 
     val stateHolder = rememberSaveableStateHolder()
-    DisposableEffect(navigator, stateHolder) {
-        navigator.onPop = { popped -> stateHolder.removeState(popped.saveKey()) }
+    val allAppsViewModel: AllAppsViewModel = hiltViewModel()
+    DisposableEffect(navigator, stateHolder, allAppsViewModel) {
+        navigator.onPop = { popped ->
+            stateHolder.removeState(popped.saveKey())
+            if (popped is Screen.AllApps) allAppsViewModel.clearQuery()
+        }
         onDispose { navigator.onPop = null }
     }
     val onHome = navigator.current is Screen.Home

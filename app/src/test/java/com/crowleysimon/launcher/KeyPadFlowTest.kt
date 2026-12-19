@@ -443,6 +443,7 @@ class KeyPadFlowTest {
         // The grid is 3x3. One initial press plus one repeat is two Downs, so
         // tile-0 -> tile-3 -> tile-6. A guarded grid would have stopped at
         // tile-3, which is the difference this asserts.
+        composeRule.waitUntilExactlyOneExists(hasTestTag("tile-0"), 5_000)
         hold(KeyEvent.KEYCODE_DPAD_DOWN, repeats = 1)
 
         composeRule.onNodeWithTag("tile-6").assertIsSelected()

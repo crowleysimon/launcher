@@ -33,6 +33,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.crowleysimon.family.ui.components.Hint
 import com.crowleysimon.family.ui.components.HintBar
 import com.crowleysimon.family.ui.components.ScreenHeader
+import com.crowleysimon.family.ui.input.literalDigit
 import com.crowleysimon.launcher.R
 import com.crowleysimon.launcher.ui.nav.AppController
 import com.crowleysimon.launcher.ui.nav.Navigator
@@ -96,7 +97,24 @@ fun RenameContent(
             // D-pad focusable, so otherwise the advertised OK Save path fails
             // whenever OK arrives as a plain key rather than an IME action.
             .onPreviewKeyEvent { event ->
-                if (event.type == KeyEventType.KeyDown &&
+                val digit = event.key.literalDigit()
+                if (event.type == KeyEventType.KeyDown && digit != null) {
+                    // The T9 IME remaps keypad digits to letters before the
+                    // field sees them, so a name like "2026" would arrive as
+                    // words. Type the literal digit at the caret and consume
+                    // the key; a held digit consumes without appending.
+                    if (event.nativeKeyEvent.repeatCount == 0) {
+                        val text = state.text
+                        val selection = state.selection
+                        val insertion = selection.min
+                        onTextChange(
+                            text.substring(0, insertion) + digit +
+                                text.substring(selection.max),
+                        )
+                        onSelectionChange(TextRange(insertion + 1))
+                    }
+                    true
+                } else if (event.type == KeyEventType.KeyDown &&
                     (event.key == Key.DirectionCenter || event.key == Key.Enter)
                 ) {
                     if (event.nativeKeyEvent.repeatCount == 0) {

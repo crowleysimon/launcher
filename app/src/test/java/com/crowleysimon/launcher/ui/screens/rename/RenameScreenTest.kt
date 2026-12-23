@@ -191,6 +191,38 @@ class RenameScreenTest {
     }
 
     @Test
+    fun keypadDigitsTypeLiterallyAndAHeldDigitAppendsOnce() {
+        // Pinned through the real field rather than a direct call to
+        // `literalDigit`: the proof runner reverts the production change and
+        // recompiles these tests, so a test naming the new function would fail
+        // to build before it could fail as a test.
+        setContent()
+
+        // The field opens with the whole prefill selected, so the first digit
+        // replaces "Camera" and the rest type literally after it.
+        digitKeys.forEach { key ->
+            compose.onRoot().performKeyInput { pressKey(key) }
+            compose.waitForIdle()
+        }
+        assertEquals("0123456789", viewModel.state.value.text)
+        assertEquals(TextRange(10), viewModel.state.value.selection)
+
+        // The platform's own typed-key handling repeats for a held key, so
+        // without consuming the repeats the field would hold one digit per
+        // repeat instead of one per key.
+        field().performTextReplacement("")
+        digitKeys.forEach { key ->
+            compose.onRoot().performKeyInput {
+                keyDown(key)
+                advanceEventTime(700)
+                keyUp(key)
+            }
+            compose.waitForIdle()
+        }
+        assertEquals("0123456789", viewModel.state.value.text)
+    }
+
+    @Test
     fun `the field opens with the whole name selected`() {
         setContent()
 
@@ -287,5 +319,10 @@ class RenameScreenTest {
     private companion object {
         const val CAMERA = "com.a.camera"
         const val TIMEOUT = 5_000L
+
+        val digitKeys: List<Key> = listOf(
+            Key.Zero, Key.One, Key.Two, Key.Three, Key.Four,
+            Key.Five, Key.Six, Key.Seven, Key.Eight, Key.Nine,
+        )
     }
 }

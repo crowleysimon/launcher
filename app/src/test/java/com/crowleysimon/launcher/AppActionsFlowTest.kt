@@ -27,6 +27,7 @@ import com.crowleysimon.launcher.settings.SettingsStore
 import com.crowleysimon.launcher.testing.FakeNotificationAccess
 import com.crowleysimon.launcher.testing.TestDoubles
 import com.crowleysimon.launcher.testing.dispatchKey
+import com.crowleysimon.launcher.testing.dispatchKeyPreIme
 import com.crowleysimon.launcher.testing.onStore
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
@@ -409,10 +410,15 @@ class AppActionsFlowTest {
         composeRule.onNode(hasSetTextAction()).assertIsFocused()
 
         // And the focused field really receives the keypad: a digit dispatched
-        // through the activity lands in the field. (The launcher's own digit
-        // shortcuts are gated off while renaming; the candidate text could only
-        // gain a "1" from the field.)
-        dispatch(KeyEvent.KEYCODE_1)
+        // through the pre-IME stage (where TT9 would otherwise consume and
+        // remap it) lands in the field. (The launcher's own digit shortcuts are
+        // gated off while renaming; the candidate text could only gain a "1"
+        // from the field.)
+        val consumed = composeRule.runOnUiThread {
+            composeRule.activity.dispatchKeyPreIme(KeyEvent.KEYCODE_1)
+        }
+        composeRule.waitForIdle()
+        assertTrue("digit must be consumed before the IME", consumed)
 
         composeRule.onNode(hasSetTextAction()).assertTextContains("1", substring = true)
     }

@@ -51,11 +51,10 @@ class NotificationLogViewModel @Inject constructor(
 
     val state: StateFlow<NotificationLogUiState> =
         combine(log.entries, repository.entries, access.granted, launchError) { entries, apps, granted, error ->
-            val byPackage = apps.associateBy { it.packageName }
-            NotificationLogUiState(
+        NotificationLogUiState(
                 accessGranted = granted,
                 items = entries.map { notification ->
-                    val app = byPackage[notification.packageName]
+                    val app = InstalledAppsRepository.resolve(apps, notification.packageName)
                     LogItem(
                         notification = notification,
                         appLabel = app?.label ?: notification.packageName,
@@ -66,8 +65,7 @@ class NotificationLogViewModel @Inject constructor(
             )
         }.stateIn(viewModelScope, SharingStarted.Eagerly, NotificationLogUiState())
 
-    suspend fun icon(entry: AppEntry): ImageBitmap? =
-        iconLoader.icon(entry.packageName, entry.versionCode)
+    suspend fun icon(entry: AppEntry): ImageBitmap? = iconLoader.icon(entry)
 
     fun timestamp(item: LogItem): String =
         NotificationLogFormat.timestamp(item.notification.postedAt, clock, Locale.getDefault())

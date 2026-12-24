@@ -16,7 +16,7 @@ data class PostedNotification(
     fun toLogEntry(): FilteredNotification = FilteredNotification(
         key = key,
         packageName = packageName,
-        title = title,
+        title = title.orEmpty(),
         text = text,
         postedAt = postedAt,
     )
@@ -41,6 +41,13 @@ data class PostedNotification(
         )
 
         private fun extrasString(notification: Notification, key: String): String? =
-            notification.extras.getCharSequence(key)?.toString()?.trim()?.ifBlank { null }
+            notification.extras.getCharSequence(key)
+                ?.toString()
+                ?.trim()
+                ?.ifBlank { null }
+                ?.take(MAX_NOTIFICATION_TEXT_CHARS)
+
+        /** Bound untrusted text before it reaches either memory or DataStore. */
+        const val MAX_NOTIFICATION_TEXT_CHARS = 4_096
     }
 }

@@ -31,6 +31,7 @@ import com.crowleysimon.family.ui.components.MutedText
 import com.crowleysimon.family.ui.components.ScreenHeader
 import com.crowleysimon.launcher.R
 import com.crowleysimon.launcher.apps.AppEntry
+import com.crowleysimon.launcher.apps.CatalogueStatus
 import com.crowleysimon.launcher.ui.components.AppRow
 import com.crowleysimon.launcher.ui.components.QueryStrip
 import com.crowleysimon.launcher.ui.nav.AppController
@@ -66,11 +67,11 @@ fun AllAppsScreen(
         controller.setKeyOverride(owner) { key ->
             if (key == HardwareKey.Star) {
                 val current = viewModel.state.value
-                val entry = current.results.firstOrNull { it.packageName == current.focusedPackage }
+                val entry = current.results.firstOrNull { it.stableId == current.focusedPackage }
                     ?: current.results.firstOrNull()
                 if (entry != null) {
                     viewModel.keepQueryForReturn()
-                    navigator.push(Screen.AppActions(entry.packageName))
+                    navigator.push(Screen.AppActions(entry.stableId))
                 }
                 true
             } else {
@@ -98,16 +99,17 @@ fun AllAppsScreen(
         state = state,
         iconLoader = viewModel::icon,
         onConfirm = { entry ->
-            viewModel.setFocused(entry.packageName)
+            viewModel.setFocused(entry.stableId)
             viewModel.confirm()
         },
         onErase = onBack,
-        onFocusChange = { viewModel.setFocused(it?.packageName) },
+        onFocusChange = { viewModel.setFocused(it?.stableId) },
         onActions = { entry ->
-            viewModel.setFocused(entry.packageName)
+            viewModel.setFocused(entry.stableId)
             viewModel.keepQueryForReturn()
-            navigator.push(Screen.AppActions(entry.packageName))
+            navigator.push(Screen.AppActions(entry.stableId))
         },
+        onRetry = viewModel::retryCatalogue,
     )
 }
 
@@ -119,6 +121,7 @@ fun AllAppsContent(
     onErase: () -> Unit,
     onFocusChange: (AppEntry?) -> Unit,
     onActions: (AppEntry) -> Unit,
+    onRetry: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var selected by rememberSaveable { mutableIntStateOf(0) }
@@ -134,14 +137,14 @@ fun AllAppsContent(
             focusedPackage = ""
             lastQuery = state.query
         }
-        val focusedIndex = state.results.indexOfFirst { it.packageName == focusedPackage }
+        val focusedIndex = state.results.indexOfFirst { it.stableId == focusedPackage }
         // Clamp; an empty list must clamp to 0, never to lastIndex (-1).
         selected = if (focusedIndex >= 0) {
             focusedIndex
         } else {
             selected.coerceIn(0, maxOf(0, state.results.lastIndex))
         }
-        focusedPackage = state.results.getOrNull(selected)?.packageName.orEmpty()
+        focusedPackage = state.results.getOrNull(selected)?.stableId.orEmpty()
     }
     val focusedEntry = state.results.getOrNull(selected)
     LaunchedEffect(focusedEntry) {
@@ -171,26 +174,37 @@ fun AllAppsContent(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
         )
         if (state.results.isEmpty()) {
+            val unavailable = state.query.isEmpty() &&
+                (state.catalogueStatus == CatalogueStatus.ErrorNoCache ||
+                    state.catalogueStatus == CatalogueStatus.ErrorWithCache)
             EmptyState(
-                title = stringResource(R.string.allapps_empty),
-                subtitle = stringResource(R.string.allapps_empty_hint),
+                title = when {
+                    state.catalogueStatus == CatalogueStatus.Loading && state.query.isEmpty() -> "Loading apps…"
+                    unavailable -> "Apps unavailable"
+                    else -> stringResource(R.string.allapps_empty)
+                },
+                subtitle = if (unavailable) {
+                    "Couldn't refresh the catalogue. OK retries."
+                } else {
+                    stringResource(R.string.allapps_empty_hint)
+                },
                 modifier = Modifier.weight(1f),
             )
         } else {
             DpadList(
                 items = state.results,
-                keyOf = { it.packageName },
+                keyOf = { it.stableId },
                 selectedIndex = selected,
                 onSelectedIndexChange = { index ->
                     selected = index
-                    focusedPackage = state.results.getOrNull(index)?.packageName.orEmpty()
+                    focusedPackage = state.results.getOrNull(index)?.stableId.orEmpty()
                 },
                 onConfirm = onConfirm,
                 modifier = Modifier.weight(1f),
             ) { entry, focused ->
                 AppRow(
                     entry = entry,
-                    pinnedSlot = state.pinnedSlots[entry.packageName],
+                    pinnedSlot = state.pinnedSlots[entry.stableId],
                     focused = focused,
                     iconLoader = iconLoader,
                     onClick = { onConfirm(entry) },
@@ -205,6 +219,9 @@ fun AllAppsContent(
         }
         HintBar(
             hints = buildList {
+                if (state.catalogueStatus == CatalogueStatus.ErrorNoCache) {
+                    add(Hint(key = "OK", label = "Retry catalogue", onClick = onRetry))
+                }
                 if (state.results.isNotEmpty()) {
                     add(
                         Hint(

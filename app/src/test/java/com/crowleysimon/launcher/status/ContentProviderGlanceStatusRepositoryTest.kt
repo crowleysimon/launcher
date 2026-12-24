@@ -12,6 +12,8 @@ import com.crowleysimon.family.ui.status.FamilyStatusContract
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -110,6 +112,41 @@ class ContentProviderGlanceStatusRepositoryTest {
         shadowOf(Looper.getMainLooper()).idle()
 
         assertEquals(listOf<String?>("18°", "22° · Clear"), emissions)
+        job.cancel()
+    }
+
+    @Test
+    fun `stale providers cannot overwrite new snapshot while change storms keep one reader`() = runBlocking {
+        val repo = ContentProviderGlanceStatusRepository(context, fixedClock, UnconfinedTestDispatcher())
+        val firstRead = CompletableDeferred<Unit>()
+        val releaseFirst = CompletableDeferred<Unit>()
+        val reads = AtomicInteger()
+        val inFlight = AtomicInteger()
+        repo.snapshotReader = {
+            inFlight.incrementAndGet()
+            try {
+                val current = reads.incrementAndGet()
+                if (current == 1) {
+                    firstRead.complete(Unit)
+                    releaseFirst.await()
+                    GlanceStatusSnapshot(weather = WeatherStatus(text = "old"))
+                } else {
+                    GlanceStatusSnapshot(weather = WeatherStatus(text = "new"))
+                }
+            } finally {
+                inFlight.decrementAndGet()
+            }
+        }
+        val emissions = mutableListOf<String?>()
+        val job = launch(Dispatchers.Unconfined) { repo.status.collect { emissions += it } }
+        firstRead.await()
+        repeat(100) { context.contentResolver.notifyChange(FamilyStatusContract.Notes.CONTENT_URI, null) }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, reads.get()) // conflation: one pending request, never a queue of reads/jobs
+        releaseFirst.complete(Unit)
+        assertEquals(listOf("new"), emissions)
+        assertEquals(2, reads.get())
+        assertEquals(0, inFlight.get())
         job.cancel()
     }
 

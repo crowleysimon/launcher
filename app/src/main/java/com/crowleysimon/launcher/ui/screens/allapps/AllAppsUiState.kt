@@ -1,6 +1,7 @@
 package com.crowleysimon.launcher.ui.screens.allapps
 
 import com.crowleysimon.launcher.apps.AppEntry
+import com.crowleysimon.launcher.apps.CatalogueStatus
 import com.crowleysimon.launcher.ui.LaunchError
 
 data class AllAppsUiState(
@@ -12,4 +13,5 @@ data class AllAppsUiState(
     val assignSlot: Int? = null,
     val assignedSlot: Int? = null,
     val launchError: LaunchError? = null,
+    val catalogueStatus: CatalogueStatus = CatalogueStatus.Loading,
 )

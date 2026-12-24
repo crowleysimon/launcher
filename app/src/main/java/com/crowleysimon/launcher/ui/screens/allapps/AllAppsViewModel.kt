@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.crowleysimon.launcher.apps.AppEntry
 import com.crowleysimon.launcher.apps.AppLauncher
+import com.crowleysimon.launcher.apps.CatalogueStatus
 import com.crowleysimon.launcher.apps.AppMatcher
 import com.crowleysimon.launcher.apps.IconLoader
 import com.crowleysimon.launcher.apps.InstalledAppsRepository
@@ -33,7 +34,7 @@ internal const val ALL_APPS_QUERY_KEY = "allapps.query"
  */
 @HiltViewModel
 class AllAppsViewModel @Inject constructor(
-    repository: InstalledAppsRepository,
+    private val repository: InstalledAppsRepository,
     private val settings: SettingsStore,
     private val launcher: AppLauncher,
     private val iconLoader: IconLoader,
@@ -85,21 +86,21 @@ class AllAppsViewModel @Inject constructor(
 
     @OptIn(FlowPreview::class)
     val state: StateFlow<AllAppsUiState> =
-        combine(results, query, chrome, focused) { entries, digits, chrome, focusedPackage ->
+        combine(results, query, chrome, focused, repository.snapshot) { entries, digits, chrome, focusedId, snapshot ->
             AllAppsUiState(
                 query = digits,
                 results = entries,
                 hiddenCount = chrome.hiddenCount,
                 pinnedSlots = chrome.pinnedSlots,
-                focusedPackage = focusedPackage,
+                focusedPackage = focusedId,
                 assignSlot = chrome.assignSlot,
                 assignedSlot = chrome.assignedSlot,
                 launchError = chrome.launchError,
+                catalogueStatus = snapshot.status,
             )
         }.stateIn(viewModelScope, SharingStarted.Eagerly, AllAppsUiState())
 
-    suspend fun icon(entry: AppEntry): ImageBitmap? =
-        iconLoader.icon(entry.packageName, entry.versionCode)
+    suspend fun icon(entry: AppEntry): ImageBitmap? = iconLoader.icon(entry)
 
     fun onDigit(digit: Int) {
         require(digit in 0..9) { "not a T9 digit: $digit" }
@@ -146,11 +147,15 @@ class AllAppsViewModel @Inject constructor(
     }
 
     fun confirm() {
-        val entry = focusedEntry() ?: return
+        val entry = focusedEntry()
+        if (entry == null) {
+            if (repository.snapshot.value.status == CatalogueStatus.ErrorNoCache) retryCatalogue()
+            return
+        }
         val slot = assignSlot.value
         if (slot != null) {
             viewModelScope.launch {
-                settings.assignSlot(slot - 1, entry.packageName)
+                settings.assignSlot(slot - 1, entry.stableId)
                 assignedSlot.value = slot
             }
             return
@@ -163,7 +168,11 @@ class AllAppsViewModel @Inject constructor(
     private fun focusedEntry(): AppEntry? {
         val current = focused.value
         val candidates = results.value
-        return candidates.firstOrNull { it.packageName == current } ?: candidates.firstOrNull()
+        return candidates.firstOrNull { it.stableId == current } ?: candidates.firstOrNull()
+    }
+
+    fun retryCatalogue() {
+        viewModelScope.launch { repository.refresh() }
     }
 
     private fun setQuery(value: String) {

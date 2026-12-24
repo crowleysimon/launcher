@@ -5,6 +5,8 @@
     <!-- Normal install-time permission (no runtime prompt): the package
          installer refuses an ACTION_DELETE caller without it. -->
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+    <!-- Only providers explicitly opting into the signature family contract require this. -->
+    <uses-permission android:name="com.crowleysimon.family.permission.READ_STATUS" />
 
     <!-- App visibility without QUERY_ALL_PACKAGES: every launchable app and sibling status providers. -->
     <queries>

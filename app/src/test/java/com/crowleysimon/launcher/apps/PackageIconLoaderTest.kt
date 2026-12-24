@@ -49,11 +49,14 @@ class PackageIconLoaderTest {
     }
 
     @Test
-    fun `a new version code bypasses the old cache entry`() = runTest {
+    fun `same-version updates and distinct profiles bypass stale cache entries`() = runTest {
         val loader = loader(ColorDrawable(0xFF00FF00.toInt()))
-        loader.icon("com.a.phone", versionCode = 1L)
-        loader.icon("com.a.phone", versionCode = 2L)
+        val entry = AppEntry("com.mail", "com.mail.Inbox", "Mail", iconRevision = 1)
+        loader.icon(entry)
+        loader.icon(entry.copy(iconRevision = 2))
+        loader.icon(entry.copy(iconRevision = 2, lastUpdateTime = 123))
+        loader.icon(entry.copy(key = AppKey(10, "com.mail", "com.mail.Inbox")))
 
-        assertEquals(2, lookups)
+        assertEquals(4, lookups)
     }
 }

@@ -49,9 +49,9 @@ class RenameViewModel @Inject constructor(
 
     val state: StateFlow<RenameUiState> =
         combine(packageName, text, selection, repository.entries) { pkg, typed, selected, entries ->
-            val entry = entries.firstOrNull { it.packageName == pkg }
+            val entry = InstalledAppsRepository.resolve(entries, pkg.orEmpty())
             RenameUiState(
-                packageName = pkg.orEmpty(),
+                packageName = entry?.packageName ?: pkg.orEmpty(),
                 installedLabel = entry?.installedLabel ?: pkg.orEmpty(),
                 text = typed,
                 selection = selected,
@@ -88,11 +88,12 @@ class RenameViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 val trimmed = text.value.trim()
-                val installed = repository.entry(pkg)?.installedLabel ?: pkg
+                val installed = repository.entry(pkg)?.installedLabel ?: ""
+                val actualPackage = repository.entry(pkg)?.packageName ?: pkg
                 if (trimmed.isEmpty() || trimmed == installed) {
-                    settings.clearLabel(pkg)
+                    settings.clearLabel(actualPackage)
                 } else {
-                    settings.setLabel(pkg, trimmed)
+                    settings.setLabel(actualPackage, trimmed)
                 }
                 _events.send(RenameEvent.Saved)
             } finally {

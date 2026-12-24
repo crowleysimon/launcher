@@ -26,6 +26,29 @@ fun Activity.dispatchKey(keyCode: Int, repeatCount: Int = 0): Boolean {
     return consumed
 }
 
+/**
+ * Sends a key press through the pre-IME stage that `ViewRootImpl` runs before
+ * the soft keyboard. An IME such as TT9 consumes any key that survives this
+ * stage, so this is the path a hardware digit must be intercepted on.
+ *
+ * Returns whether the app CONSUMED the ACTION_DOWN before the IME.
+ */
+fun Activity.dispatchKeyPreIme(keyCode: Int, repeatCount: Int = 0): Boolean {
+    val downTime = SystemClock.uptimeMillis()
+    val decorView = window.decorView
+    val consumed = decorView.dispatchKeyEventPreIme(
+        KeyEvent(downTime, downTime, KeyEvent.ACTION_DOWN, keyCode, repeatCount),
+    )
+    decorView.dispatchKeyEventPreIme(
+        KeyEvent(downTime, downTime, KeyEvent.ACTION_UP, keyCode, repeatCount),
+    )
+    return consumed
+}
+
+/** Sends one event through the pre-IME stage before the soft keyboard. */
+fun Activity.dispatchKeyEventPreIme(event: KeyEvent): Boolean =
+    window.decorView.dispatchKeyEventPreIme(event)
+
 /** The press must be consumed, so the platform does not act on it. */
 fun assertConsumed(consumed: Boolean, what: String) {
     org.junit.Assert.assertTrue("$what must be consumed", consumed)

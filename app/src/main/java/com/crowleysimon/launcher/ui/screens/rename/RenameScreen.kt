@@ -19,6 +19,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreInterceptKeyBeforeSoftKeyboard
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
@@ -33,6 +34,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.crowleysimon.family.ui.components.Hint
 import com.crowleysimon.family.ui.components.HintBar
 import com.crowleysimon.family.ui.components.ScreenHeader
+import com.crowleysimon.family.ui.input.literalDigit
 import com.crowleysimon.launcher.R
 import com.crowleysimon.launcher.ui.nav.AppController
 import com.crowleysimon.launcher.ui.nav.Navigator
@@ -86,17 +88,52 @@ fun RenameContent(
     modifier: Modifier = Modifier,
 ) {
     val fieldFocus = remember { FocusRequester() }
+    val typeDigit: (Char) -> Unit = { digit ->
+        val text = state.text
+        val selection = state.selection
+        val insertion = selection.min
+        onTextChange(
+            text.substring(0, insertion) + digit + text.substring(selection.max),
+        )
+        onSelectionChange(TextRange(insertion + 1))
+    }
 
     Column(
         modifier = modifier
             .fillMaxSize()
+            // The T9 IME remaps keypad digits to letters in the IME stage,
+            // before Compose's preview dispatch runs, so intercept digits before
+            // the soft keyboard sees them. Type the literal digit at the caret
+            // on the initial press and consume the key; a held digit consumes
+            // without appending. Letters still reach the IME.
+            .onPreInterceptKeyBeforeSoftKeyboard { event ->
+                val digit = event.key.literalDigit()
+                if (digit == null) {
+                    false
+                } else {
+                    if (event.type == KeyEventType.KeyDown &&
+                        event.nativeKeyEvent.repeatCount == 0
+                    ) {
+                        typeDigit(digit)
+                    }
+                    true
+                }
+            }
             // Hardware shortcuts are off while renaming, so a raw OK (centre)
             // or Enter key falls through MainActivity to this screen. Take it
             // in preview before the field sees it: the hint bar is not
             // D-pad focusable, so otherwise the advertised OK Save path fails
             // whenever OK arrives as a plain key rather than an IME action.
             .onPreviewKeyEvent { event ->
-                if (event.type == KeyEventType.KeyDown &&
+                val digit = event.key.literalDigit()
+                if (digit != null) {
+                    if (event.type == KeyEventType.KeyDown &&
+                        event.nativeKeyEvent.repeatCount == 0
+                    ) {
+                        typeDigit(digit)
+                    }
+                    true
+                } else if (event.type == KeyEventType.KeyDown &&
                     (event.key == Key.DirectionCenter || event.key == Key.Enter)
                 ) {
                     if (event.nativeKeyEvent.repeatCount == 0) {

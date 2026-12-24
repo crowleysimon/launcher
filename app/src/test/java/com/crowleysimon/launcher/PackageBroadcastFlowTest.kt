@@ -1,9 +1,10 @@
 package com.crowleysimon.launcher
 
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
+import android.content.pm.ActivityInfo
+import android.content.pm.ApplicationInfo
+import android.content.pm.ResolveInfo
 import android.view.KeyEvent
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasText
@@ -58,13 +59,20 @@ class PackageBroadcastFlowTest {
 
     private fun context(): Context = ApplicationProvider.getApplicationContext()
 
-    /** A package the real `PackageManager` will answer a MAIN/LAUNCHER query for. */
+    /** A complete activity the real `PackageManager` will answer a MAIN/LAUNCHER query for. */
     private fun install(packageName: String) {
-        val component = ComponentName(packageName, "$packageName.Main")
-        shadowOf(context().packageManager).addActivityIfNotPresent(component)
-        val filter = IntentFilter(Intent.ACTION_MAIN)
-        filter.addCategory(Intent.CATEGORY_LAUNCHER)
-        shadowOf(context().packageManager).addIntentFilterForActivity(component, filter)
+        val activity = ActivityInfo().apply {
+            this.packageName = packageName
+            name = "$packageName.Main"
+            applicationInfo = ApplicationInfo().apply { this.packageName = packageName }
+            // Explicit activity-specific label, including application metadata required by
+            // ResolveInfo.loadLabel; the production mapper never substitutes a package-only entry.
+            nonLocalizedLabel = packageName
+        }
+        shadowOf(context().packageManager).addResolveInfoForIntent(
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),
+            ResolveInfo().apply { activityInfo = activity },
+        )
     }
 
     private fun sendBroadcast(action: String) {
@@ -99,9 +107,8 @@ class PackageBroadcastFlowTest {
         sendBroadcast(Intent.ACTION_PACKAGE_ADDED)
 
         openAllApps()
-        // The label comes from the real `loadLabel` on a shadow-installed activity,
-        // which has no application label of its own — so the package name is the
-        // label the user would be shown.
+        // The explicit activity label is read through the real ResolveInfo.loadLabel,
+        // preserving the new activity-specific (rather than application-global) labels.
         composeRule.waitUntilExactlyOneExists(hasText(CAMERA), 5_000)
     }
 

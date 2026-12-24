@@ -2,6 +2,9 @@ package com.crowleysimon.launcher.ui.screens.rename
 
 import android.content.Context
 import android.content.Intent
+import android.os.SystemClock
+import android.view.KeyEvent
+import androidx.activity.ComponentActivity
 import androidx.annotation.StringRes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
@@ -10,7 +13,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -30,6 +33,8 @@ import com.crowleysimon.launcher.settings.HintBarStyle
 import com.crowleysimon.launcher.settings.SettingsStore
 import com.crowleysimon.launcher.testing.FakePackageSource
 import com.crowleysimon.launcher.testing.MainDispatcherRule
+import com.crowleysimon.launcher.testing.dispatchKeyEventPreIme
+import com.crowleysimon.launcher.testing.heldKeyEvents
 import com.crowleysimon.launcher.testing.testSettingsStore
 import com.crowleysimon.family.ui.components.LocalFamilyHintBarStyle
 import com.crowleysimon.launcher.ui.nav.AppController
@@ -44,8 +49,8 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -62,7 +67,13 @@ import org.robolectric.annotation.Config
 @Config(qualifiers = "w480dp-h640dp")
 class RenameScreenTest {
     @get:Rule val mainRule = MainDispatcherRule()
-    @get:Rule val compose = createComposeRule()
+
+    // `createAndroidComposeRule` (non-`v2`) is deprecated in favour of
+    // `junit4.v2.createAndroidComposeRule`, but the v2 rule does not deliver
+    // key input to the window (as in DialogKeysFlowTest), so the deprecation
+    // is knowingly accepted until v2 can route those keys.
+    @Suppress("DEPRECATION")
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private val source = FakePackageSource()
@@ -191,6 +202,60 @@ class RenameScreenTest {
     }
 
     @Test
+    fun keypadDigitsTypeLiterallyAndAHeldDigitAppendsOnce() {
+        // Pinned through the real field rather than a direct call to
+        // `literalDigit`: the proof runner reverts the production change and
+        // recompiles these tests, so a test naming the new function would fail
+        // to build before it could fail as a test.
+        setContent()
+
+        // Drive the pre-IME stage that ViewRootImpl runs before TT9 gets the
+        // key. An IME consumes any digit that reaches it, so these must be
+        // consumed before the keyboard and still type the literal digit.
+        digitKeyCodes.forEach { keyCode ->
+            val downTime = SystemClock.uptimeMillis()
+            assertTrue(
+                "digit down must be consumed before the IME",
+                dispatchPreIme(
+                    KeyEvent(downTime, downTime, KeyEvent.ACTION_DOWN, keyCode, 0),
+                ),
+            )
+            assertTrue(
+                "digit up must be consumed before the IME",
+                dispatchPreIme(
+                    KeyEvent(downTime, downTime, KeyEvent.ACTION_UP, keyCode, 0),
+                ),
+            )
+        }
+        assertEquals("0123456789", viewModel.state.value.text)
+        assertEquals(TextRange(10), viewModel.state.value.selection)
+
+        // A real hold is DOWN(0), DOWN(1...), UP: without consuming the
+        // repeats and appending only on the initial press, the field would
+        // take one digit per repeat instead of one per key.
+        field().performTextReplacement("")
+        compose.waitForIdle()
+        digitKeyCodes.forEach { keyCode ->
+            heldKeyEvents(keyCode, repeats = 3).forEach { event ->
+                assertTrue(
+                    "held digit event must be consumed before the IME",
+                    dispatchPreIme(event),
+                )
+            }
+        }
+        assertEquals("0123456789", viewModel.state.value.text)
+    }
+
+    /** Sends [event] through the pre-IME path a real IME sits behind. */
+    private fun dispatchPreIme(event: KeyEvent): Boolean {
+        val consumed = compose.runOnUiThread {
+            compose.activity.dispatchKeyEventPreIme(event)
+        }
+        compose.waitForIdle()
+        return consumed
+    }
+
+    @Test
     fun `the field opens with the whole name selected`() {
         setContent()
 
@@ -287,5 +352,12 @@ class RenameScreenTest {
     private companion object {
         const val CAMERA = "com.a.camera"
         const val TIMEOUT = 5_000L
+
+        val digitKeyCodes: List<Int> = listOf(
+            KeyEvent.KEYCODE_0, KeyEvent.KEYCODE_1, KeyEvent.KEYCODE_2,
+            KeyEvent.KEYCODE_3, KeyEvent.KEYCODE_4, KeyEvent.KEYCODE_5,
+            KeyEvent.KEYCODE_6, KeyEvent.KEYCODE_7, KeyEvent.KEYCODE_8,
+            KeyEvent.KEYCODE_9,
+        )
     }
 }

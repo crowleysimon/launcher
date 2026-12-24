@@ -208,7 +208,13 @@ private fun LogRow(
     iconLoader: suspend (AppEntry) -> ImageBitmap?,
     onClick: () -> Unit,
 ) {
-    val icon by produceState<ImageBitmap?>(initialValue = null, item.entry?.packageName) {
+    val icon by produceState<ImageBitmap?>(
+        initialValue = null,
+        item.entry?.stableId,
+        item.entry?.versionCode,
+        item.entry?.lastUpdateTime,
+        item.entry?.iconRevision,
+    ) {
         value = item.entry?.let { iconLoader(it) }
     }
 

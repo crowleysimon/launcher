@@ -66,8 +66,10 @@ private fun TileWithIcon(
     val entry = slot.entry
     val icon by produceState<ImageBitmap?>(
         initialValue = null,
-        entry?.packageName,
+        entry?.stableId,
         entry?.versionCode,
+        entry?.lastUpdateTime,
+        entry?.iconRevision,
     ) {
         value = entry?.let { iconLoader(it) }
     }

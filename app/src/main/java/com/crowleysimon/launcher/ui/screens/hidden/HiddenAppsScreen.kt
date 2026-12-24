@@ -53,8 +53,7 @@ class HiddenAppsViewModel @Inject constructor(
             HiddenAppsUiState(apps = entries.filter { it.packageName in hidden })
         }.stateIn(viewModelScope, SharingStarted.Eagerly, HiddenAppsUiState())
 
-    suspend fun icon(entry: AppEntry): ImageBitmap? =
-        iconLoader.icon(entry.packageName, entry.versionCode)
+    suspend fun icon(entry: AppEntry): ImageBitmap? = iconLoader.icon(entry)
 
     fun unhide(packageName: String) {
         viewModelScope.launch { settings.unhide(packageName) }
@@ -108,7 +107,7 @@ fun HiddenAppsContent(
         } else {
             DpadList(
                 items = state.apps,
-                keyOf = { it.packageName },
+                keyOf = { it.stableId },
                 selectedIndex = selected,
                 onSelectedIndexChange = { selected = it },
                 onConfirm = onUnhide,

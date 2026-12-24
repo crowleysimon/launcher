@@ -40,6 +40,7 @@ import com.crowleysimon.family.ui.input.numberedSemantics
 import com.crowleysimon.family.ui.input.shortcutNumberFor
 import com.crowleysimon.launcher.R
 import com.crowleysimon.launcher.apps.AppEntry
+import com.crowleysimon.launcher.apps.CatalogueStatus
 import com.crowleysimon.launcher.ui.components.AppGrid
 import com.crowleysimon.launcher.ui.nav.AppController
 import com.crowleysimon.launcher.ui.nav.HardwareKey
@@ -62,7 +63,11 @@ fun HomeScreen(
         if (slot != null) {
             when {
                 slot.entry != null -> viewModel.launchSlot(index)
-                slot.assignedPackage == null && state.seedingComplete ->
+                slot.assignedPackage == null && state.catalogueStatus == CatalogueStatus.ErrorNoCache ->
+                    viewModel.retryCatalogue()
+                slot.assignedPackage == null && state.seedingComplete &&
+                    (state.catalogueStatus == CatalogueStatus.SuccessEmpty ||
+                        state.catalogueStatus == CatalogueStatus.SuccessNonEmpty) ->
                     navigator.push(Screen.AllApps(assignSlot = index + 1))
             }
         }
@@ -71,7 +76,7 @@ fun HomeScreen(
     val openMore: () -> Unit = {
         val entry = state.slots.getOrNull(focusedIndex)?.entry
         if (entry != null) {
-            navigator.push(Screen.HomeMenu(entry.packageName, entry.label))
+            navigator.push(Screen.HomeMenu(entry.stableId, entry.label))
         } else {
             // No app to act on: `*` keeps the old direct route to Settings.
             navigator.push(Screen.Settings)
@@ -146,13 +151,14 @@ fun HomeScreen(
         onActivate = { latestActivate(it) },
         onLongPress = { index ->
             state.slots.getOrNull(index)?.entry?.let { entry ->
-                navigator.push(Screen.AppActions(entry.packageName))
+                navigator.push(Screen.AppActions(entry.stableId))
             }
         },
         onOpenAllApps = { navigator.push(Screen.AllApps()) },
         onOpenSettings = openMore,
         onOpenDialer = viewModel::openDialer,
         onOpenLog = { navigator.push(Screen.NotificationLog) },
+        onRetry = viewModel::retryCatalogue,
     )
 }
 
@@ -168,9 +174,12 @@ fun HomeContent(
     onOpenSettings: () -> Unit,
     onOpenDialer: () -> Unit,
     onOpenLog: () -> Unit,
+    onRetry: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier = modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val compact = maxWidth < COMPACT_HINTS_BELOW
+        Column(modifier = Modifier.fillMaxSize()) {
         state.glanceStatus?.takeIf { it.isNotBlank() }?.let { statusText ->
             GlanceStatusStrip(text = statusText)
         }
@@ -182,10 +191,28 @@ fun HomeContent(
                 onFocusChange = onFocusChange,
                 onActivate = onActivate,
                 onLongPress = onLongPress,
-                seedingComplete = state.seedingComplete,
+                seedingComplete = state.seedingComplete &&
+                    state.catalogueStatus != CatalogueStatus.ErrorNoCache,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(8.dp),
+            )
+        }
+        if (state.catalogueStatus == CatalogueStatus.ErrorNoCache) {
+            Text(
+                text = "Apps unavailable. Check installed profiles or retry.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = HomePalette.OnWallpaper,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+        } else if (state.catalogueStatus == CatalogueStatus.Loading && !compact) {
+            Text(
+                text = "Loading apps…",
+                style = MaterialTheme.typography.bodyMedium,
+                color = HomePalette.OnWallpaper,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             )
         }
         state.launchError?.let { error ->
@@ -208,13 +235,14 @@ fun HomeContent(
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
             )
         }
-        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-            // Four hints stack one per row below family-ui's 240 dp threshold,
-            // leaving the grid too little height for a usable icon. Keep only
-            // the two primary routes there; 0 and Call stay on the keypad.
-            val compact = maxWidth < COMPACT_HINTS_BELOW
-            HintBar(
+        // Four hints stack one per row below family-ui's 240 dp threshold,
+        // leaving the grid too little height for a usable icon. Keep only
+        // the two primary routes there; 0 and Call stay on the keypad.
+        HintBar(
                 hints = buildList {
+                    if (state.catalogueStatus == CatalogueStatus.ErrorNoCache) {
+                        add(Hint(key = "OK", label = "Retry catalogue", onClick = onRetry))
+                    }
                     add(
                         Hint(
                             key = "*",

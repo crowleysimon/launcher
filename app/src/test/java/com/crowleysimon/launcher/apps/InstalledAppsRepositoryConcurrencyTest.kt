@@ -170,4 +170,3 @@ class InstalledAppsRepositoryConcurrencyTest {
         assertEquals("com.mail", legacy.stableId)
     }
 }
-

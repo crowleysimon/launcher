@@ -62,8 +62,7 @@ class NotificationFilterViewModel @Inject constructor(
             )
         }.stateIn(viewModelScope, SharingStarted.Eagerly, NotificationFilterUiState())
 
-    suspend fun icon(entry: AppEntry): ImageBitmap? =
-        iconLoader.icon(entry.packageName, entry.versionCode)
+    suspend fun icon(entry: AppEntry): ImageBitmap? = iconLoader.icon(entry)
 
     fun onDigit(digit: Int) {
         require(digit in 0..9) { "not a T9 digit: $digit" }

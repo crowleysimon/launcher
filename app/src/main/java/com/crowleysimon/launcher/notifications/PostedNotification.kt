@@ -16,7 +16,7 @@ data class PostedNotification(
     fun toLogEntry(): FilteredNotification = FilteredNotification(
         key = key,
         packageName = packageName,
-        title = title.orEmpty(),
+        title = title,
         text = text,
         postedAt = postedAt,
     )

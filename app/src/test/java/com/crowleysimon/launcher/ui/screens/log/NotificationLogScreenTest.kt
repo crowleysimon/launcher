@@ -15,9 +15,11 @@ import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import com.crowleysimon.launcher.R
 import com.crowleysimon.launcher.apps.AppEntry
+import com.crowleysimon.launcher.apps.AppKey
 import com.crowleysimon.launcher.apps.InstalledAppsRepository
 import com.crowleysimon.launcher.notifications.FilteredNotification
 import com.crowleysimon.launcher.notifications.NotificationOpenTargets
+import com.crowleysimon.launcher.notifications.PostedNotification
 import com.crowleysimon.launcher.settings.HintBarStyle
 import com.crowleysimon.launcher.settings.SettingsStore
 import com.crowleysimon.launcher.testing.FakeAppLauncher
@@ -92,12 +94,17 @@ class NotificationLogScreenTest {
         scope.cancel()
     }
 
-    private fun app(packageName: String, label: String) = AppEntry(
+    private fun app(
+        packageName: String,
+        label: String,
+        profile: Long? = null,
+    ) = AppEntry(
         packageName = packageName,
         activityName = "$packageName.Main",
         label = label,
         versionCode = 1L,
         isSystem = false,
+        key = AppKey(profile, packageName, "$packageName.Main"),
         launchIntent = Intent().setClassName(packageName, "$packageName.Main"),
     )
 
@@ -145,6 +152,28 @@ class NotificationLogScreenTest {
         compose.onNodeWithText("Ada").assertExists()
         compose.onNodeWithText("Lunch?").assertExists()
         compose.onNodeWithText("Chat · 14:30").assertExists()
+    }
+
+    @Test
+    fun `a titleless notification shows its installed profile label`() {
+        source.entries = listOf(app(CHAT, "Work Chat", profile = 10))
+        source.notifyChange()
+        access.setGranted(true)
+        log.seed(notification(
+            title = PostedNotification.from(
+                key = "k1",
+                packageName = CHAT,
+                notification = android.app.Notification(),
+                postedAt = 0L,
+                isClearable = true,
+            ).toLogEntry().title,
+            text = "Unread message",
+        ))
+        setContent()
+
+        compose.onNodeWithText("Work Chat").assertExists()
+        compose.onNodeWithText("Work Chat · 14:30", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("Unread message").assertExists()
     }
 
     @Test

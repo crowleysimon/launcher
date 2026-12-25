@@ -2,17 +2,14 @@ package com.crowleysimon.launcher
 
 import android.content.Intent
 import android.view.KeyEvent
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import com.crowleysimon.launcher.apps.AppEntry
 import com.crowleysimon.launcher.settings.SettingsStore
 import com.crowleysimon.launcher.testing.CorruptLogStoreRule
 import com.crowleysimon.launcher.testing.CorruptSettingsStoreRule
 import com.crowleysimon.launcher.testing.FakeNotificationAccess
 import com.crowleysimon.launcher.testing.TestDoubles
-import com.crowleysimon.launcher.testing.dispatchKey
 import com.crowleysimon.launcher.testing.onStore
+import com.crowleysimon.launcher.testing.robots.storage.CorruptStoreStartupFlowRobot
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -52,7 +49,7 @@ class CorruptStoreStartupFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 3)
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    val composeRule = CorruptStoreStartupFlowRobot()
 
     @Inject
     lateinit var settings: SettingsStore
@@ -84,26 +81,21 @@ class CorruptStoreStartupFlowTest {
 
     private val pump = { composeRule.waitForIdle() }
 
-    private fun dispatch(keyCode: Int) {
-        composeRule.runOnUiThread { composeRule.activity.dispatchKey(keyCode) }
-        composeRule.waitForIdle()
-    }
-
     @Test
     fun `a corrupt log store is replaced at startup and the log opens empty`() {
         // The grid booting at all is the no-crash-loop half.
-        composeRule.waitUntilExactlyOneExists(hasTestTag("tile-0"), 5_000)
+        composeRule.awaitTag("tile-0")
 
-        dispatch(KeyEvent.KEYCODE_0)
-        composeRule.waitUntilExactlyOneExists(hasText("No filtered notifications"), 5_000)
+        composeRule.press(KeyEvent.KEYCODE_0)
+        composeRule.awaitText("No filtered notifications")
     }
 
     @Test
     fun `a corrupt settings store falls back to defaults at startup`() {
-        composeRule.waitUntilExactlyOneExists(hasTestTag("tile-0"), 5_000)
+        composeRule.awaitTag("tile-0")
 
         assertEquals(List(9) { null }, onStore(pump) { settings.slots.first() })
         assertEquals(emptySet<String>(), onStore(pump) { settings.hidden.first() })
-        composeRule.waitUntilExactlyOneExists(hasText("1. Assign"), 5_000)
+        composeRule.awaitText("1. Assign")
     }
 }

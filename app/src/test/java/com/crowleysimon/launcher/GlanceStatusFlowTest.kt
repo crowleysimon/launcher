@@ -7,20 +7,15 @@ import android.content.Intent
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
-import android.os.Looper
 import android.view.KeyEvent
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.test.core.app.ApplicationProvider
 import com.crowleysimon.family.ui.status.FamilyStatusContract
 import com.crowleysimon.launcher.apps.AppEntry
 import com.crowleysimon.launcher.settings.SettingsStore
 import com.crowleysimon.launcher.status.ContentProviderGlanceStatusRepository
 import com.crowleysimon.launcher.testing.TestDoubles
-import com.crowleysimon.launcher.testing.dispatchKey
 import com.crowleysimon.launcher.testing.onStore
+import com.crowleysimon.launcher.testing.robots.GlanceStatusFlowRobot
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -40,7 +35,6 @@ import org.junit.runner.RunWith
 import org.junit.runners.model.Statement
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
@@ -61,12 +55,12 @@ class GlanceStatusFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 2)
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    val glances = GlanceStatusFlowRobot()
 
     @Inject
     lateinit var settings: SettingsStore
 
-    private val pump = { composeRule.waitForIdle() }
+    private val pump = glances.pump
 
     @Before
     fun setUp() {
@@ -80,8 +74,8 @@ class GlanceStatusFlowTest {
             settings.assignSlot(0, CAMERA)
             settings.assignSlot(1, NOTES)
         }
-        composeRule.waitUntilExactlyOneExists(hasText("1. Camera"), 5_000)
-        composeRule.waitUntilExactlyOneExists(hasText("2. Notes"), 5_000)
+        glances.awaitText("1. Camera")
+        glances.awaitText("2. Notes")
     }
 
     @After
@@ -98,63 +92,38 @@ class GlanceStatusFlowTest {
         launchIntent = Intent().setClassName(packageName, "$packageName.Main"),
     )
 
-    private fun dispatch(keyCode: Int) {
-        composeRule.runOnUiThread { composeRule.activity.dispatchKey(keyCode) }
-        composeRule.waitForIdle()
-    }
+    private fun dispatch(keyCode: Int) = glances.dispatch(keyCode)
 
-    private fun pressBack() {
-        composeRule.activityRule.scenario.onActivity {
-            it.onBackPressedDispatcher.onBackPressed()
-        }
-        composeRule.waitForIdle()
-    }
+    private fun pressBack() = glances.pressBack()
 
-    private fun notifyStatusChange(uri: Uri) {
-        composeRule.runOnUiThread {
-            composeRule.activity.contentResolver.notifyChange(uri, null)
-            shadowOf(Looper.getMainLooper()).idle()
-        }
-        composeRule.waitForIdle()
-    }
+    private fun notifyStatusChange(uri: Uri) = glances.notifyStatusChange(uri)
 
     @Test
     fun `real status providers render on Home and update live on ContentObserver`() {
-        composeRule.waitUntilExactlyOneExists(
-            hasTestTag("home-glance-status"),
-            5_000,
-        )
-        composeRule.waitUntilExactlyOneExists(
-            hasText("19° · Buy milk"),
-            5_000,
-        )
+        glances.awaitTag("home-glance-status")
+        glances.awaitText("19° · Buy milk")
 
         FakeWeatherProvider.row = arrayOf("22° · Clear", "22°", null, 11_000L)
         notifyStatusChange(FamilyStatusContract.Weather.CONTENT_URI)
 
-        composeRule.waitUntilExactlyOneExists(
-            hasText("22° · Clear · Buy milk"),
-            5_000,
-        )
+        glances.awaitText("22° · Clear · Buy milk")
 
         FakeWeatherProvider.row = null
         FakeNotesProvider.row = null
         notifyStatusChange(FamilyStatusContract.Weather.CONTENT_URI)
 
-        composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithTag("home-glance-status").fetchSemanticsNodes().isEmpty()
-        }
+        glances.awaitNoTag("home-glance-status")
     }
 
     @Test
     fun `glance status strip does not steal focus from keypad grid navigation or digit launch`() {
-        composeRule.waitUntilExactlyOneExists(hasText("19° · Buy milk"), 5_000)
+        glances.awaitText("19° · Buy milk")
 
         // Focus starts on tile 0 (Camera); Right moves to tile 1 (Notes) and OK launches it.
         dispatch(KeyEvent.KEYCODE_DPAD_RIGHT)
         dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
 
-        composeRule.waitUntil(5_000) { TestDoubles.appLauncher.launched.size == 1 }
+        glances.awaitLaunchCount(1)
         assertEquals(
             NOTES,
             TestDoubles.appLauncher.launched[0].component?.packageName,
@@ -163,7 +132,7 @@ class GlanceStatusFlowTest {
         // Digit 1 launches slot 0 (Camera) directly while the glance strip is still visible.
         dispatch(KeyEvent.KEYCODE_1)
 
-        composeRule.waitUntil(5_000) { TestDoubles.appLauncher.launched.size == 2 }
+        glances.awaitLaunchCount(2)
         assertEquals(
             CAMERA,
             TestDoubles.appLauncher.launched[1].component?.packageName,
@@ -172,19 +141,17 @@ class GlanceStatusFlowTest {
 
     @Test
     fun `glance status strip only shows on Home and returns after Back`() {
-        composeRule.waitUntilExactlyOneExists(hasText("19° · Buy milk"), 5_000)
+        glances.awaitText("19° · Buy milk")
 
         // Open All apps (#): destination-unique text confirms navigation completed.
         dispatch(KeyEvent.KEYCODE_POUND)
-        composeRule.waitUntilExactlyOneExists(hasText("Type digits to search"), 5_000)
-        composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithTag("home-glance-status").fetchSemanticsNodes().isEmpty()
-        }
+        glances.awaitText("Type digits to search")
+        glances.awaitNoTag("home-glance-status")
 
         // Back unwinds to Home and the glance strip reappears.
         pressBack()
-        composeRule.waitUntilExactlyOneExists(hasTestTag("tile-0"), 5_000)
-        composeRule.waitUntilExactlyOneExists(hasText("19° · Buy milk"), 5_000)
+        glances.awaitTag("tile-0")
+        glances.awaitText("19° · Buy milk")
     }
 
     class RealGlanceStatusRule : TestRule {

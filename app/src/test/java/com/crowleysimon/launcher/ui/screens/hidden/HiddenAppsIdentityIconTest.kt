@@ -1,15 +1,9 @@
 package com.crowleysimon.launcher.ui.screens.hidden
 
 import android.content.Context
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ApplicationProvider
-import com.crowleysimon.family.ui.components.LocalFamilyHintBarStyle
 import com.crowleysimon.launcher.apps.InstalledAppsRepository
 import com.crowleysimon.launcher.apps.PackageIconLoader
-import com.crowleysimon.launcher.settings.HintBarStyle
 import com.crowleysimon.launcher.testing.FakePackageSource
 import com.crowleysimon.launcher.testing.IdentityIconSource
 import com.crowleysimon.launcher.testing.MainDispatcherRule
@@ -37,7 +31,7 @@ import org.robolectric.annotation.Config
 @Config(qualifiers = "w480dp-h960dp")
 class HiddenAppsIdentityIconTest {
     @get:Rule val mainRule = MainDispatcherRule()
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val hiddenApps = HiddenAppsRobot()
 
     private val source = FakePackageSource()
     private val iconSource = IdentityIconSource()
@@ -60,13 +54,7 @@ class HiddenAppsIdentityIconTest {
             iconLoader = icons,
         )
         val navigator = Navigator().apply { push(Screen.HiddenApps) }
-        compose.setContent {
-            MaterialTheme {
-                CompositionLocalProvider(LocalFamilyHintBarStyle provides HintBarStyle.DEFAULT.toFamily()) {
-                    HiddenAppsScreen(navigator, viewModel)
-                }
-            }
-        }
+        hiddenApps.showIdentityScreen(navigator, viewModel)
     }
 
     @After
@@ -76,11 +64,11 @@ class HiddenAppsIdentityIconTest {
 
     @Test
     fun `real screen loads profile aliases and replaces their cached icons after a same version refresh`() {
-        compose.waitUntil(TIMEOUT) {
+        hiddenApps.waitUntil(TIMEOUT) {
             listOf(work, alias).all { it.stableId in iconSource.requests }
         }
-        compose.onNodeWithText("WorkChat").assertExists()
-        compose.onNodeWithText("ChatAlias").assertExists()
+        hiddenApps.assertTextExists("WorkChat")
+        hiddenApps.assertTextExists("ChatAlias")
         val workEntry = viewModel.state.value.apps.single { it.activityName == ".WorkChat" }
         val aliasEntry = viewModel.state.value.apps.single { it.activityName == ".ChatAlias" }
         assertEquals(identityColors[0], runBlocking { viewModel.icon(workEntry) }!!.color())
@@ -92,7 +80,7 @@ class HiddenAppsIdentityIconTest {
         source.entries = listOf(work, alias.copy(lastUpdateTime = 22))
         source.notifyChange()
 
-        compose.waitUntil(TIMEOUT) {
+        hiddenApps.waitUntil(TIMEOUT) {
             iconSource.requests.count { it == alias.stableId } == 2
         }
         val refreshedAlias = viewModel.state.value.apps.single { it.activityName == ".ChatAlias" }

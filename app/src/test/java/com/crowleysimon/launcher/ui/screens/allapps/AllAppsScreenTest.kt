@@ -3,23 +3,16 @@ package com.crowleysimon.launcher.ui.screens.allapps
 import android.content.Context
 import android.content.Intent
 import androidx.annotation.StringRes
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import com.crowleysimon.launcher.R
 import com.crowleysimon.launcher.apps.AppEntry
 import com.crowleysimon.launcher.apps.InstalledAppsRepository
-import com.crowleysimon.launcher.settings.HintBarStyle
 import com.crowleysimon.launcher.settings.SettingsStore
 import com.crowleysimon.launcher.testing.FakeAppLauncher
 import com.crowleysimon.launcher.testing.FakeIconLoader
 import com.crowleysimon.launcher.testing.FakePackageSource
 import com.crowleysimon.launcher.testing.MainDispatcherRule
 import com.crowleysimon.launcher.testing.testSettingsStore
-import com.crowleysimon.family.ui.components.LocalFamilyHintBarStyle
 import com.crowleysimon.launcher.ui.nav.AppController
 import com.crowleysimon.launcher.ui.nav.HardwareKey
 import com.crowleysimon.launcher.ui.nav.Navigator
@@ -48,7 +41,7 @@ import org.robolectric.annotation.Config
 @Config(qualifiers = "w480dp-h960dp")
 class AllAppsScreenTest {
     @get:Rule val mainRule = MainDispatcherRule()
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val allApps = AllAppsRobot()
 
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private val source = FakePackageSource()
@@ -94,29 +87,17 @@ class AllAppsScreenTest {
     private fun setContent(assignSlot: Int? = null) {
         navigator = Navigator().apply { push(Screen.AllApps(assignSlot)) }
         controller = AppController(navigator)
-        compose.setContent {
-            MaterialTheme {
-                CompositionLocalProvider(LocalFamilyHintBarStyle provides HintBarStyle.DEFAULT.toFamily()) {
-                    AllAppsScreen(
-                        navigator = navigator,
-                        controller = controller,
-                        viewModel = viewModel,
-                    )
-                }
-            }
-        }
-        compose.waitUntil(TIMEOUT) { viewModel.state.value.results.isNotEmpty() }
-        compose.waitForIdle()
+        allApps.showScreen(navigator, controller, viewModel, TIMEOUT)
     }
 
     @Test
     fun `the whole catalogue is listed with the plain header`() {
         setContent()
 
-        compose.onNodeWithText(str(R.string.title_all_apps)).assertExists()
-        compose.onNodeWithText("Camera").assertExists()
-        compose.onNodeWithText("Google Maps").assertExists()
-        compose.onNodeWithText("Launcher").assertExists()
+        allApps.assertTextExists(str(R.string.title_all_apps))
+        allApps.assertTextExists("Camera")
+        allApps.assertTextExists("Google Maps")
+        allApps.assertTextExists("Launcher")
     }
 
     @Test
@@ -124,60 +105,52 @@ class AllAppsScreenTest {
         write { settings.hide(MAPS) }
         setContent()
 
-        compose.onNodeWithText("Camera").assertExists()
-        compose.onNodeWithText("Google Maps").assertDoesNotExist()
+        allApps.assertTextExists("Camera")
+        allApps.assertTextDoesNotExist("Google Maps")
     }
 
     @Test
     fun `the digits the screen routes filter the real list`() {
         setContent()
 
-        compose.runOnIdle {
-            controller.handleDigit(5)
-            controller.handleDigit(2)
-        }
-        compose.waitUntil(TIMEOUT) { viewModel.state.value.query == "52" }
-        compose.waitForIdle()
+        allApps.enterDigits(controller, 5, 2)
+        allApps.waitUntil(TIMEOUT) { viewModel.state.value.query == "52" }
+        allApps.waitForIdle()
 
         // 52 is T9 for "Launcher"; the other two labels start 22 and 46.
-        compose.onNodeWithText("52").assertExists()
-        compose.onNodeWithText("Launcher").assertExists()
-        compose.onNodeWithText("Camera").assertDoesNotExist()
-        compose.onNodeWithText("Google Maps").assertDoesNotExist()
+        allApps.assertTextExists("52")
+        allApps.assertTextExists("Launcher")
+        allApps.assertTextDoesNotExist("Camera")
+        allApps.assertTextDoesNotExist("Google Maps")
     }
 
     @Test
     fun `an assign header replaces the title and a zero reads as a space`() {
         setContent(assignSlot = 3)
 
-        compose.onNodeWithText(str(R.string.allapps_assign_header, 3)).assertExists()
-        compose.onNodeWithText(str(R.string.title_all_apps)).assertDoesNotExist()
+        allApps.assertTextExists(str(R.string.allapps_assign_header, 3))
+        allApps.assertTextDoesNotExist(str(R.string.title_all_apps))
 
-        compose.runOnIdle { controller.handleDigit(4); controller.handleDigit(6) }
-        compose.waitUntil(TIMEOUT) { viewModel.state.value.query == "46" }
-        compose.waitForIdle()
-        compose.onNodeWithText("46").assertExists()
-        compose.onNodeWithText("Google Maps").assertExists()
+        allApps.enterDigits(controller, 4, 6)
+        allApps.waitUntil(TIMEOUT) { viewModel.state.value.query == "46" }
+        allApps.waitForIdle()
+        allApps.assertTextExists("46")
+        allApps.assertTextExists("Google Maps")
 
         // 0 is the T9 word separator, so the strip reads "46 627", not "460627".
-        compose.runOnIdle {
-            controller.handleDigit(0)
-            controller.handleDigit(6)
-            controller.handleDigit(2)
-            controller.handleDigit(7)
-        }
-        compose.waitUntil(TIMEOUT) { viewModel.state.value.query == "460627" }
-        compose.waitForIdle()
-        compose.onNodeWithText("46 627").assertExists()
-        compose.onNodeWithText("460627").assertDoesNotExist()
+        allApps.enterDigits(controller, 0, 6, 2, 7)
+        allApps.waitUntil(TIMEOUT) { viewModel.state.value.query == "460627" }
+        allApps.waitForIdle()
+        allApps.assertTextExists("46 627")
+        allApps.assertTextDoesNotExist("460627")
     }
 
     @Test
     fun `confirming a row launches that app`() {
         setContent()
 
-        compose.onNodeWithText("Google Maps").performClick()
-        compose.waitUntil(TIMEOUT) { launcher.launched.isNotEmpty() }
+        allApps.clickText("Google Maps")
+        allApps.waitUntil(TIMEOUT) { launcher.launched.isNotEmpty() }
 
         assertEquals(MAPS, launcher.launched.single().component?.packageName)
     }
@@ -186,9 +159,9 @@ class AllAppsScreenTest {
     fun `confirming in assign mode pins the app and returns home`() {
         setContent(assignSlot = 2)
 
-        compose.onNodeWithText("Camera").performClick()
-        compose.waitUntil(TIMEOUT) { navigator.current == Screen.Home }
-        compose.waitForIdle()
+        allApps.clickText("Camera")
+        allApps.waitUntil(TIMEOUT) { navigator.current == Screen.Home }
+        allApps.waitForIdle()
 
         // The pin landed in slot 2, and the screen popped the whole stack.
         assertEquals(CAMERA, runBlocking { settings.slots.first() }[1])
@@ -199,7 +172,7 @@ class AllAppsScreenTest {
         write { settings.assignSlot(4, MAPS) }
         setContent()
 
-        compose.onNodeWithText("5").assertExists()
+        allApps.assertTextExists("5")
     }
 
     @Test
@@ -207,19 +180,19 @@ class AllAppsScreenTest {
         launcher.succeed = false
         setContent()
 
-        compose.onNodeWithText("Camera").performClick()
-        compose.waitUntil(TIMEOUT) { viewModel.state.value.launchError != null }
+        allApps.clickText("Camera")
+        allApps.waitUntil(TIMEOUT) { viewModel.state.value.launchError != null }
 
-        compose.onNodeWithText(str(R.string.error_launch_failed, "Camera")).assertExists()
+        allApps.assertTextExists(str(R.string.error_launch_failed, "Camera"))
     }
 
     @Test
     fun `the hint bar offers only actions before a query`() {
         setContent()
 
-        compose.onNodeWithText("Open").assertDoesNotExist()
-        compose.onNodeWithText(str(R.string.hint_actions)).assertExists()
-        compose.onNodeWithText("Close").assertDoesNotExist()
+        allApps.assertTextDoesNotExist("Open")
+        allApps.assertTextExists(str(R.string.hint_actions))
+        allApps.assertTextDoesNotExist("Close")
     }
 
     @Test
@@ -227,22 +200,22 @@ class AllAppsScreenTest {
         setContent()
 
         // Nothing to erase, so no Back hint is shown.
-        compose.onNodeWithText(str(R.string.hint_erase)).assertDoesNotExist()
+        allApps.assertTextDoesNotExist(str(R.string.hint_erase))
 
-        compose.runOnIdle { controller.handleDigit(5) }
-        compose.waitUntil(TIMEOUT) { viewModel.state.value.query == "5" }
-        compose.waitForIdle()
+        allApps.enterDigits(controller, 5)
+        allApps.waitUntil(TIMEOUT) { viewModel.state.value.query == "5" }
+        allApps.waitForIdle()
 
         // With a digit typed the hint becomes Erase, and tapping it removes
         // that digit instead of leaving All apps.
-        compose.onNodeWithText(str(R.string.hint_erase)).assertExists()
-        compose.onNodeWithText(str(R.string.hint_erase)).performClick()
-        compose.waitUntil(TIMEOUT) { viewModel.state.value.query.isEmpty() }
-        compose.waitForIdle()
-        compose.runOnIdle { assertEquals(Screen.AllApps(), navigator.current) }
+        allApps.assertTextExists(str(R.string.hint_erase))
+        allApps.clickText(str(R.string.hint_erase))
+        allApps.waitUntil(TIMEOUT) { viewModel.state.value.query.isEmpty() }
+        allApps.waitForIdle()
+        allApps.runOnIdle { assertEquals(Screen.AllApps(), navigator.current) }
 
         // Empty again: Erase disappears.
-        compose.onNodeWithText(str(R.string.hint_erase)).assertDoesNotExist()
+        allApps.assertTextDoesNotExist(str(R.string.hint_erase))
     }
 
     @Test
@@ -258,11 +231,11 @@ class AllAppsScreenTest {
     fun `an empty result set explains itself and how to clear the query`() {
         setContent()
 
-        compose.runOnIdle { controller.handleDigit(9); controller.handleDigit(9) }
-        compose.waitUntil(TIMEOUT) { viewModel.state.value.results.isEmpty() }
+        allApps.enterDigits(controller, 9, 9)
+        allApps.waitUntil(TIMEOUT) { viewModel.state.value.results.isEmpty() }
 
-        compose.onNodeWithText(str(R.string.allapps_empty)).assertExists()
-        compose.onNodeWithText(str(R.string.allapps_empty_hint)).assertExists()
+        allApps.assertTextExists(str(R.string.allapps_empty))
+        allApps.assertTextExists(str(R.string.allapps_empty_hint))
     }
 
     private fun write(block: suspend () -> Unit) = runBlocking { block() }

@@ -5,14 +5,9 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
 import android.content.pm.ResolveInfo
-import android.view.KeyEvent
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.test.core.app.ApplicationProvider
 import com.crowleysimon.launcher.testing.RealPackageSourceRule
-import com.crowleysimon.launcher.testing.dispatchKey
+import com.crowleysimon.launcher.testing.robots.storage.PackageBroadcastFlowRobot
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -55,7 +50,7 @@ class PackageBroadcastFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 2)
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    val composeRule = PackageBroadcastFlowRobot()
 
     private fun context(): Context = ApplicationProvider.getApplicationContext()
 
@@ -80,24 +75,15 @@ class PackageBroadcastFlowTest {
         composeRule.waitForIdle()
     }
 
-    private fun openAllApps() {
-        composeRule.runOnUiThread { composeRule.activity.dispatchKey(KeyEvent.KEYCODE_POUND) }
-        composeRule.waitForIdle()
-        composeRule.waitUntilExactlyOneExists(hasText("Type digits to search"), 5_000)
-    }
-
     @Before
     fun setUp() {
         hiltRule.inject()
         // The launcher is always in the shadow PackageManager (it is the app under
         // test) and the real source filters its own package out, so an empty
         // catalogue at the start is the honest baseline.
-        composeRule.runOnUiThread { composeRule.activity.dispatchKey(KeyEvent.KEYCODE_POUND) }
-        composeRule.waitForIdle()
-        composeRule.waitUntilExactlyOneExists(hasText("Type digits to search"), 5_000)
-        composeRule.onAllNodesWithText(context().packageName).assertCountEquals(0)
-        composeRule.runOnUiThread { composeRule.activity.dispatchKey(KeyEvent.KEYCODE_BACK) }
-        composeRule.waitForIdle()
+        composeRule.openAllApps()
+        composeRule.assertTextAbsent(context().packageName)
+        composeRule.closeAllApps()
     }
 
     @Test
@@ -106,10 +92,10 @@ class PackageBroadcastFlowTest {
 
         sendBroadcast(Intent.ACTION_PACKAGE_ADDED)
 
-        openAllApps()
+        composeRule.openAllApps()
         // The explicit activity label is read through the real ResolveInfo.loadLabel,
         // preserving the new activity-specific (rather than application-global) labels.
-        composeRule.waitUntilExactlyOneExists(hasText(CAMERA), 5_000)
+        composeRule.awaitText(CAMERA)
     }
 
     @Test
@@ -120,39 +106,35 @@ class PackageBroadcastFlowTest {
 
         sendBroadcast(Intent.ACTION_LOCALE_CHANGED)
 
-        openAllApps()
-        composeRule.waitUntilExactlyOneExists(hasText(MAPS), 5_000)
+        composeRule.openAllApps()
+        composeRule.awaitText(MAPS)
     }
 
     @Test
     fun `a broadcast the receiver does not handle leaves the catalogue alone`() {
         install(CAMERA)
         sendBroadcast(Intent.ACTION_PACKAGE_ADDED)
-        openAllApps()
-        composeRule.waitUntilExactlyOneExists(hasText(CAMERA), 5_000)
-        composeRule.runOnUiThread { composeRule.activity.dispatchKey(KeyEvent.KEYCODE_BACK) }
-        composeRule.waitForIdle()
+        composeRule.openAllApps()
+        composeRule.awaitText(CAMERA)
+        composeRule.closeAllApps()
 
         // A second app, installed but announced with an action the receiver's
         // `when` does not list: the list must not pick it up.
         install(MAPS)
         sendBroadcast(Intent.ACTION_BATTERY_LOW)
 
-        openAllApps()
+        composeRule.openAllApps()
         // Give the refresh a fair chance to arrive before claiming it did not.
-        repeat(20) {
-            composeRule.waitForIdle()
-            Thread.sleep(25)
-        }
-        composeRule.onAllNodesWithText(MAPS).assertCountEquals(0)
-        composeRule.waitUntilExactlyOneExists(hasText(CAMERA), 5_000)
+        composeRule.allowRefreshToArrive()
+        composeRule.assertTextAbsent(MAPS)
+        composeRule.awaitText(CAMERA)
 
         // Positive control: the SAME installed package IS picked up once the
         // receiver gets an action it does handle — a locale change, a different
         // branch of the receiver from the CAMERA install above — so the absence
         // above is the action being unhandled, not a dead refresh.
         sendBroadcast(Intent.ACTION_LOCALE_CHANGED)
-        composeRule.waitUntilExactlyOneExists(hasText(MAPS), 5_000)
+        composeRule.awaitText(MAPS)
     }
 
     @Test
@@ -172,8 +154,8 @@ class PackageBroadcastFlowTest {
 
         sendBroadcast(Intent.ACTION_LOCALE_CHANGED)
 
-        openAllApps()
-        composeRule.onAllNodesWithText(context().packageName).assertCountEquals(0)
+        composeRule.openAllApps()
+        composeRule.assertTextAbsent(context().packageName)
     }
 
     private companion object {

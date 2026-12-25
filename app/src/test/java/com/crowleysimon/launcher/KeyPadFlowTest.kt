@@ -3,23 +3,13 @@ package com.crowleysimon.launcher
 import android.content.Intent
 import android.provider.Settings
 import android.view.KeyEvent
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertIsNotSelected
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isSelected
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.lifecycle.Lifecycle
 import com.crowleysimon.launcher.apps.AppEntry
 import com.crowleysimon.launcher.settings.SettingsStore
 import com.crowleysimon.launcher.testing.TestDoubles
 import com.crowleysimon.launcher.testing.assertConsumed
-import com.crowleysimon.launcher.testing.dispatchKey
-import com.crowleysimon.launcher.testing.heldKeyEvents
 import com.crowleysimon.launcher.testing.onStore
+import com.crowleysimon.launcher.testing.robots.KeypadFlowRobot
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -53,7 +43,7 @@ class KeyPadFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    val keypad = KeypadFlowRobot()
 
     @Inject
     lateinit var settings: SettingsStore
@@ -75,7 +65,7 @@ class KeyPadFlowTest {
             settings.assignSlot(4, "com.example.launcher")
             settings.assignSlot(8, "com.example.music")
         }
-        composeRule.waitUntilExactlyOneExists(hasTestTag("tile-0"), 5_000)
+        keypad.awaitTag("tile-0")
     }
 
     @After
@@ -92,37 +82,20 @@ class KeyPadFlowTest {
         launchIntent = Intent().setClassName(packageName, "$packageName.Main"),
     )
 
-    /** Keeps the Robolectric looper turning while the store is read. */
-    private val pump = { composeRule.waitForIdle() }
+    private val pump = keypad.pump
 
-    private fun dispatch(keyCode: Int, repeatCount: Int = 0) {
-        composeRule.runOnUiThread { composeRule.activity.dispatchKey(keyCode, repeatCount) }
-        composeRule.waitForIdle()
-    }
+    private fun dispatch(keyCode: Int, repeatCount: Int = 0) =
+        keypad.dispatch(keyCode, repeatCount)
 
-    private fun hold(keyCode: Int, repeats: Int = 3) {
-        for (event in heldKeyEvents(keyCode, repeats)) {
-            composeRule.runOnUiThread { composeRule.activity.dispatchKeyEvent(event) }
-            composeRule.waitForIdle()
-        }
-    }
+    private fun hold(keyCode: Int, repeats: Int = 3) = keypad.hold(keyCode, repeats)
 
     /** [keyCode] through the real dispatch: did the app consume the press? */
-    private fun keyConsumed(keyCode: Int, repeatCount: Int = 0): Boolean {
-        var consumed = false
-        composeRule.runOnUiThread { consumed = composeRule.activity.dispatchKey(keyCode, repeatCount) }
-        composeRule.waitForIdle()
-        return consumed
-    }
+    private fun keyConsumed(keyCode: Int, repeatCount: Int = 0): Boolean =
+        keypad.keyConsumed(keyCode, repeatCount)
 
-    private fun awaitLaunch() = composeRule.waitUntil(5_000) {
-        TestDoubles.appLauncher.launched.isNotEmpty()
-    }
+    private fun awaitLaunch() = keypad.awaitLaunch()
 
-    private fun openAllApps() {
-        dispatch(KeyEvent.KEYCODE_POUND)
-        composeRule.waitUntilExactlyOneExists(hasText("Type digits to search"), 5_000)
-    }
+    private fun openAllApps() = keypad.openAllApps()
 
     @Test
     fun `digit 1 launches the app in the first slot`() {
@@ -141,13 +114,13 @@ class KeyPadFlowTest {
         // tile: it must open All apps in assign mode rather than do nothing.
         dispatch(KeyEvent.KEYCODE_2)
 
-        composeRule.waitUntilExactlyOneExists(hasText("Slot 2 · Choose an app"), 5_000)
+        keypad.awaitText("Slot 2 · Choose an app")
         assertTrue("a free slot has nothing to launch", TestDoubles.appLauncher.launched.isEmpty())
     }
 
     @Test
     fun `digit 5 moves the focus to its tile as well as launching it`() {
-        composeRule.onNodeWithTag("tile-0").assertIsSelected()
+        keypad.assertSelected("tile-0")
 
         dispatch(KeyEvent.KEYCODE_5)
 
@@ -156,8 +129,8 @@ class KeyPadFlowTest {
             "com.example.launcher",
             TestDoubles.appLauncher.launched.single().component?.packageName,
         )
-        composeRule.onNodeWithTag("tile-4").assertIsSelected()
-        composeRule.onNodeWithTag("tile-0").assertIsNotSelected()
+        keypad.assertSelected("tile-4")
+        keypad.assertNotSelected("tile-0")
     }
 
     @Test
@@ -169,7 +142,7 @@ class KeyPadFlowTest {
             "com.example.music",
             TestDoubles.appLauncher.launched.single().component?.packageName,
         )
-        composeRule.onNodeWithTag("tile-8").assertIsSelected()
+        keypad.assertSelected("tile-8")
     }
 
     @Test
@@ -191,8 +164,8 @@ class KeyPadFlowTest {
         dispatch(KeyEvent.KEYCODE_1, repeatCount = 3)
 
         assertTrue(TestDoubles.appLauncher.launched.isEmpty())
-        composeRule.onNodeWithTag("tile-0").assertIsSelected()
-        composeRule.waitUntilExactlyOneExists(hasText("1. Camera"), 5_000)
+        keypad.assertSelected("tile-0")
+        keypad.awaitText("1. Camera")
 
         // Positive control: the same digit on its own DOES launch, so "ignored"
         // above means the repeat was rejected, not that digit 1 is dead.
@@ -220,8 +193,8 @@ class KeyPadFlowTest {
     fun `the directions move the focus and ENTER launches the moved-to slot`() {
         dispatch(KeyEvent.KEYCODE_DPAD_DOWN)
         dispatch(KeyEvent.KEYCODE_DPAD_RIGHT)
-        composeRule.onNodeWithTag("tile-4").assertIsSelected()
-        composeRule.onNodeWithTag("tile-0").assertIsNotSelected()
+        keypad.assertSelected("tile-4")
+        keypad.assertNotSelected("tile-0")
 
         dispatch(KeyEvent.KEYCODE_ENTER)
 
@@ -247,34 +220,34 @@ class KeyPadFlowTest {
     @Test
     fun `a held OK on an empty slot opens the assign flow once`() {
         dispatch(KeyEvent.KEYCODE_DPAD_RIGHT)
-        composeRule.waitUntilExactlyOneExists(hasTestTag("tile-1") and isSelected(), 10_000)
+        keypad.awaitSelectedTag("tile-1")
 
         hold(KeyEvent.KEYCODE_DPAD_CENTER)
-        composeRule.waitUntilExactlyOneExists(hasText("Slot 2 · Choose an app"), 5_000)
+        keypad.awaitText("Slot 2 · Choose an app")
 
         // One Back must be enough: a repeat that pushed the screen again would
         // leave the assign flow showing.
         dispatch(KeyEvent.KEYCODE_BACK)
-        composeRule.waitUntilExactlyOneExists(hasTestTag("tile-1"), 5_000)
-        composeRule.onAllNodesWithText("Slot 2 · Choose an app").assertCountEquals(0)
+        keypad.awaitTag("tile-1")
+        keypad.assertTextCount("Slot 2 · Choose an app", 0)
         assertTrue(TestDoubles.appLauncher.launched.isEmpty())
     }
 
     @Test
     fun `the directions wrap at the grid edges`() {
         dispatch(KeyEvent.KEYCODE_DPAD_DOWN)
-        composeRule.onNodeWithTag("tile-3").assertIsSelected()
+        keypad.assertSelected("tile-3")
         dispatch(KeyEvent.KEYCODE_DPAD_DOWN)
-        composeRule.onNodeWithTag("tile-6").assertIsSelected()
+        keypad.assertSelected("tile-6")
         // Down from the last row wraps back to the first.
         dispatch(KeyEvent.KEYCODE_DPAD_DOWN)
-        composeRule.onNodeWithTag("tile-0").assertIsSelected()
+        keypad.assertSelected("tile-0")
         // Left from the first column wraps to the last, Up from the top row
         // wraps to the bottom.
         dispatch(KeyEvent.KEYCODE_DPAD_LEFT)
-        composeRule.onNodeWithTag("tile-2").assertIsSelected()
+        keypad.assertSelected("tile-2")
         dispatch(KeyEvent.KEYCODE_DPAD_UP)
-        composeRule.onNodeWithTag("tile-8").assertIsSelected()
+        keypad.assertSelected("tile-8")
         assertTrue(TestDoubles.appLauncher.launched.isEmpty())
     }
 
@@ -282,67 +255,67 @@ class KeyPadFlowTest {
     fun `digit 0 opens the notification log and Back returns to the grid`() {
         dispatch(KeyEvent.KEYCODE_0)
 
-        composeRule.waitUntilExactlyOneExists(
-            hasText("Grant notification access", substring = true),
-            5_000,
+        keypad.awaitText(
+            "Grant notification access",
+            substring = true,
         )
-        composeRule.onAllNodesWithText("No filtered notifications").assertCountEquals(0)
+        keypad.assertTextCount("No filtered notifications", 0)
 
         dispatch(KeyEvent.KEYCODE_BACK)
-        composeRule.waitUntilExactlyOneExists(hasTestTag("tile-0"), 5_000)
+        keypad.awaitTag("tile-0")
     }
 
     @Test
     fun `a held 0 opens the log once`() {
         hold(KeyEvent.KEYCODE_0)
-        composeRule.waitUntilExactlyOneExists(
-            hasText("Grant notification access", substring = true),
-            5_000,
+        keypad.awaitText(
+            "Grant notification access",
+            substring = true,
         )
 
         dispatch(KeyEvent.KEYCODE_BACK)
-        composeRule.waitUntilExactlyOneExists(hasTestTag("tile-0"), 5_000)
+        keypad.awaitTag("tile-0")
     }
 
     @Test
     fun `a held pound opens the all-apps list once`() {
         hold(KeyEvent.KEYCODE_POUND)
-        composeRule.waitUntilExactlyOneExists(hasText("Type digits to search"), 5_000)
+        keypad.awaitText("Type digits to search")
 
         dispatch(KeyEvent.KEYCODE_BACK)
-        composeRule.waitUntilExactlyOneExists(hasTestTag("tile-0"), 5_000)
+        keypad.awaitTag("tile-0")
     }
 
     @Test
     fun `star on a focused home tile opens app actions and settings without a long press`() {
         dispatch(KeyEvent.KEYCODE_DPAD_DOWN)
         dispatch(KeyEvent.KEYCODE_DPAD_RIGHT)
-        composeRule.onNodeWithTag("tile-4").assertIsSelected()
+        keypad.assertSelected("tile-4")
 
         // The focused package's actions, reachable without a touch long press.
         dispatch(KeyEvent.KEYCODE_STAR)
-        composeRule.waitUntilExactlyOneExists(hasText("Actions for Launcher", substring = true), 5_000)
-        composeRule.waitUntilExactlyOneExists(hasText("Launcher settings", substring = true), 5_000)
+        keypad.awaitText("Actions for Launcher", substring = true)
+        keypad.awaitText("Launcher settings", substring = true)
 
         dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
-        composeRule.waitUntilExactlyOneExists(hasText("App actions"), 5_000)
-        composeRule.waitUntilExactlyOneExists(hasText("  Launcher"), 5_000)
+        keypad.awaitText("App actions")
+        keypad.awaitText("  Launcher")
         // Slot 5 is Launcher, so this row can only belong to that package.
-        composeRule.waitUntilExactlyOneExists(hasText("Remove from slot 5", substring = true), 5_000)
+        keypad.awaitText("Remove from slot 5", substring = true)
 
         // App actions -> Home menu -> Home.
         dispatch(KeyEvent.KEYCODE_BACK)
-        composeRule.waitUntilExactlyOneExists(hasText("Actions for Launcher", substring = true), 5_000)
+        keypad.awaitText("Actions for Launcher", substring = true)
         dispatch(KeyEvent.KEYCODE_BACK)
-        composeRule.waitUntilExactlyOneExists(hasTestTag("tile-4"), 5_000)
-        composeRule.onNodeWithTag("tile-4").assertIsSelected()
+        keypad.awaitTag("tile-4")
+        keypad.assertSelected("tile-4")
 
         // The second row keeps Settings one Down and OK away.
         dispatch(KeyEvent.KEYCODE_STAR)
-        composeRule.waitUntilExactlyOneExists(hasText("Launcher settings", substring = true), 5_000)
+        keypad.awaitText("Launcher settings", substring = true)
         dispatch(KeyEvent.KEYCODE_DPAD_DOWN)
         dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
-        composeRule.waitUntilExactlyOneExists(hasText("Default home", substring = true), 5_000)
+        keypad.awaitText("Default home", substring = true)
 
         assertTrue("this route must not launch the app", TestDoubles.appLauncher.launched.isEmpty())
     }
@@ -350,10 +323,10 @@ class KeyPadFlowTest {
     @Test
     fun `a held star opens the home menu once and Back closes it`() {
         hold(KeyEvent.KEYCODE_STAR)
-        composeRule.waitUntilExactlyOneExists(hasText("Actions for Camera", substring = true), 5_000)
+        keypad.awaitText("Actions for Camera", substring = true)
 
         dispatch(KeyEvent.KEYCODE_BACK)
-        composeRule.waitUntilExactlyOneExists(hasTestTag("tile-0"), 5_000)
+        keypad.awaitTag("tile-0")
     }
 
     @Test
@@ -376,13 +349,7 @@ class KeyPadFlowTest {
         )
     }
 
-    private fun openSettings() {
-        dispatch(KeyEvent.KEYCODE_STAR)
-        composeRule.waitUntilExactlyOneExists(hasText("Launcher settings", substring = true), 5_000)
-        dispatch(KeyEvent.KEYCODE_DPAD_DOWN)
-        dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
-        composeRule.waitUntilExactlyOneExists(hasText("Default home", substring = true), 5_000)
-    }
+    private fun openSettings() = keypad.openSettings()
 
     @Test
     fun `Call opens the dialer from Settings`() {
@@ -427,11 +394,8 @@ class KeyPadFlowTest {
         // deliberately unguarded, so a guarded list would stop on row 2.
         hold(KeyEvent.KEYCODE_DPAD_DOWN, repeats = 2)
 
-        composeRule.waitUntil(5_000) {
-            composeRule.onAllNodes(hasText("Music") and isSelected())
-                .fetchSemanticsNodes().isNotEmpty()
-        }
-        composeRule.onAllNodes(hasText("Camera") and isSelected()).assertCountEquals(0)
+        keypad.awaitSelectedText("Music")
+        keypad.assertSelectedTextCount("Camera", 0)
     }
 
     @Test
@@ -443,11 +407,11 @@ class KeyPadFlowTest {
         // The grid is 3x3. One initial press plus one repeat is two Downs, so
         // tile-0 -> tile-3 -> tile-6. A guarded grid would have stopped at
         // tile-3, which is the difference this asserts.
-        composeRule.waitUntilExactlyOneExists(hasTestTag("tile-0"), 5_000)
+        keypad.awaitTag("tile-0")
         hold(KeyEvent.KEYCODE_DPAD_DOWN, repeats = 1)
 
-        composeRule.onNodeWithTag("tile-6").assertIsSelected()
-        composeRule.onNodeWithTag("tile-3").assertIsNotSelected()
+        keypad.assertSelected("tile-6")
+        keypad.assertNotSelected("tile-3")
     }
 
     @Test
@@ -473,7 +437,7 @@ class KeyPadFlowTest {
         openAllApps()
         dispatch(KeyEvent.KEYCODE_STAR)
         // Camera is pinned to slot 1, so the menu opens on "Remove from slot 1".
-        composeRule.waitUntilExactlyOneExists(hasText("Remove from slot 1", substring = true), 5_000)
+        keypad.awaitText("Remove from slot 1", substring = true)
 
         // Menu rows: 1 move to slot, 2 remove from slot, 3 rename, 4 hide,
         // 5 filter, 6 app info, 7 uninstall. App info is the one that launches
@@ -497,35 +461,35 @@ class KeyPadFlowTest {
         // A filled grid must not turn the digits into a keypad: the search
         // screen owns them.
         dispatch(KeyEvent.KEYCODE_POUND)
-        composeRule.waitUntilExactlyOneExists(hasText("Type digits to search"), 5_000)
+        keypad.awaitText("Type digits to search")
         dispatch(KeyEvent.KEYCODE_5)
         dispatch(KeyEvent.KEYCODE_2)
 
-        composeRule.waitUntilExactlyOneExists(hasText("52"), 5_000)
-        composeRule.waitUntilExactlyOneExists(hasText("Launcher"), 5_000)
+        keypad.awaitText("52")
+        keypad.awaitText("Launcher")
         assertTrue(TestDoubles.appLauncher.launched.isEmpty())
     }
 
     @Test
     fun theGlobalKeysAreConsumedAndBackAtTheRootStillLeavesTheAppWhereItIs() {
         // Arrange: the root is the home grid, already reached in setUp.
-        composeRule.waitUntilExactlyOneExists(hasTestTag("tile-0"), 5_000)
+        keypad.awaitTag("tile-0")
 
         // Call is the primary global action: consumed, and it opens the dialer.
         assertConsumed(keyConsumed(KeyEvent.KEYCODE_CALL), "Call at the root")
-        composeRule.waitUntil(5_000) { TestDoubles.appLauncher.launched.isNotEmpty() }
+        awaitLaunch()
 
         // `*` opens the Home menu; Back returns to the grid.
         assertConsumed(keyConsumed(KeyEvent.KEYCODE_STAR), "* at the root")
-        composeRule.waitUntilExactlyOneExists(hasText("Actions for Camera", substring = true), 5_000)
+        keypad.awaitText("Actions for Camera", substring = true)
         keyConsumed(KeyEvent.KEYCODE_BACK)
-        composeRule.waitUntilExactlyOneExists(hasTestTag("tile-0"), 5_000)
+        keypad.awaitTag("tile-0")
 
         // `#` opens the all-apps list; Back returns to the grid.
         assertConsumed(keyConsumed(KeyEvent.KEYCODE_POUND), "# at the root")
-        composeRule.waitUntilExactlyOneExists(hasText("Type digits to search"), 5_000)
+        keypad.awaitText("Type digits to search")
         keyConsumed(KeyEvent.KEYCODE_BACK)
-        composeRule.waitUntilExactlyOneExists(hasTestTag("tile-0"), 5_000)
+        keypad.awaitTag("tile-0")
 
         // Back is deliberately NOT asserted as unconsumed. The Activity
         // boundary reports BACK as consumed in every app — the framework's own
@@ -538,8 +502,8 @@ class KeyPadFlowTest {
         // it is falsifiable: making root Back call `activity.finish()` turns the
         // assertion red (mutation-proven).
         keyConsumed(KeyEvent.KEYCODE_BACK)
-        assertEquals(Lifecycle.State.RESUMED, composeRule.activity.lifecycle.currentState)
-        composeRule.waitUntilExactlyOneExists(hasTestTag("tile-0"), 5_000)
-        assertFalse("Back at the root must not finish the home app", composeRule.activity.isFinishing)
+        assertEquals(Lifecycle.State.RESUMED, keypad.lifecycleState)
+        keypad.awaitTag("tile-0")
+        assertFalse("Back at the root must not finish the home app", keypad.isFinishing)
     }
 }

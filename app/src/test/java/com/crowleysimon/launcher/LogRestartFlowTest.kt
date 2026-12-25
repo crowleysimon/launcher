@@ -2,15 +2,12 @@ package com.crowleysimon.launcher
 
 import android.content.Intent
 import android.view.KeyEvent
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import com.crowleysimon.launcher.apps.AppEntry
 import com.crowleysimon.launcher.notifications.FilteredNotification
 import com.crowleysimon.launcher.testing.FakeNotificationAccess
 import com.crowleysimon.launcher.testing.RealNotificationLogRule
 import com.crowleysimon.launcher.testing.TestDoubles
-import com.crowleysimon.launcher.testing.dispatchKey
+import com.crowleysimon.launcher.testing.robots.storage.LogRestartFlowRobot
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -46,7 +43,7 @@ class LogRestartFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 2)
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    val composeRule = LogRestartFlowRobot()
 
     init {
         TestDoubles.notificationAccess = FakeNotificationAccess(initialGranted = true)
@@ -57,7 +54,7 @@ class LogRestartFlowTest {
         hiltRule.inject()
         TestDoubles.packageSource.entries = listOf(app(CHAT, "Chat"))
         TestDoubles.packageSource.notifyChange()
-        composeRule.waitUntilExactlyOneExists(hasTestTag("tile-0"), 5_000)
+        composeRule.awaitTag("tile-0")
     }
 
     @After
@@ -74,20 +71,15 @@ class LogRestartFlowTest {
         launchIntent = Intent().setClassName(packageName, "$packageName.main"),
     )
 
-    private fun dispatch(keyCode: Int) {
-        composeRule.runOnUiThread { composeRule.activity.dispatchKey(keyCode) }
-        composeRule.waitForIdle()
-    }
-
     @Test
     fun `a log written before this process is read back through the activity`() {
         // Home's hint is fed by the log flow, so it proves the read before the
         // screen is even opened.
-        composeRule.waitUntilExactlyOneExists(hasText("Filtered (2)"), 5_000)
+        composeRule.awaitText("Filtered (2)")
 
-        dispatch(KeyEvent.KEYCODE_0)
-        composeRule.waitUntilExactlyOneExists(hasText("Ada"), 5_000)
-        composeRule.waitUntilExactlyOneExists(hasText("Standup?"), 5_000)
+        composeRule.openLog()
+        composeRule.awaitText("Ada")
+        composeRule.awaitText("Standup?")
     }
 
     private companion object {

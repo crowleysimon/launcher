@@ -1,26 +1,14 @@
 package com.crowleysimon.launcher.ui
 
 import android.content.Intent
-import androidx.compose.ui.graphics.toPixelMap
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
-import androidx.core.graphics.Insets
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
-import com.crowleysimon.launcher.MainActivity
 import com.crowleysimon.launcher.apps.AppEntry
 import com.crowleysimon.launcher.testing.TestDoubles
+import com.crowleysimon.launcher.testing.robots.HintBarEdgeToEdgeRobot
+import com.crowleysimon.launcher.testing.robots.LauncherAppRobot
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
 import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -56,8 +44,9 @@ class HintBarEdgeToEdgeTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    val composeRule = LauncherAppRobot()
 
+    private val hintBar = HintBarEdgeToEdgeRobot(composeRule)
     private val navBarPx = 96
 
     @Before
@@ -74,9 +63,9 @@ class HintBarEdgeToEdgeTest {
             ),
         )
         TestDoubles.packageSource.notifyChange()
-        composeRule.waitUntilExactlyOneExists(hasText("1. Assign"), 5_000)
-        injectNavigationBarInset()
-        assertInsetLanded()
+        hintBar.awaitHintBar()
+        hintBar.injectNavigationBarInset(navBarPx)
+        hintBar.assertInsetLanded(navBarPx)
     }
 
     @After
@@ -84,63 +73,9 @@ class HintBarEdgeToEdgeTest {
         TestDoubles.reset()
     }
 
-    /**
-     * The inset is dispatched onto the decor view because the override
-     * composable cannot wrap the real activity's content. Its landing is
-     * verified by the geometry it forces: the last hint sits at least the
-     * injected inset above the root bottom whether the root pads it (old
-     * behaviour) or the bar's own padding does (new).
-     */
-    private fun injectNavigationBarInset() {
-        composeRule.runOnUiThread {
-            val decor = composeRule.activity.window.decorView
-            val current = ViewCompat.getRootWindowInsets(decor)
-            val builder = if (current != null) {
-                WindowInsetsCompat.Builder(current)
-            } else {
-                WindowInsetsCompat.Builder()
-            }
-            val insets = builder
-                .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, navBarPx))
-                .build()
-            ViewCompat.dispatchApplyWindowInsets(decor, insets)
-        }
-        composeRule.waitForIdle()
-    }
-
-    private fun assertInsetLanded() {
-        val density = composeRule.activity.resources.displayMetrics.density
-        val root = composeRule.onRoot().getUnclippedBoundsInRoot()
-        val lastHint = composeRule.onNodeWithText("Dialer").getUnclippedBoundsInRoot()
-        val gapPx = (root.bottom - lastHint.bottom).value * density
-        assertTrue(
-            "the injected navigation-bar inset must land: the last hint sits " +
-                "${"%.0f".format(gapPx)}px above the root bottom, expected at least ${navBarPx}px",
-            gapPx >= navBarPx,
-        )
-    }
-
     @Test
     fun `the hint bar background reaches the bottom of the screen`() {
-        val pixels = composeRule.onRoot().captureToImage().toPixelMap()
-        val centre = pixels.width / 2
-        val bottom = pixels[centre, pixels.height - 2]
-        // Inset above the bottom edge: inside the hint bar whether or not the
-        // bar covers the navigation-bar strip (its text sits above it either
-        // way), so this is the bar's own colour.
-        val insideTheHintBar = pixels[centre, pixels.height - navBarPx - 2]
-        val screenBackground = pixels[pixels.width - 2, 2]
-
-        assertNotEquals(
-            "the screen background must be visible somewhere other than the bar",
-            screenBackground,
-            insideTheHintBar,
-        )
-        assertEquals(
-            "the hint bar's colour must extend down to the bottom of the screen",
-            insideTheHintBar,
-            bottom,
-        )
+        hintBar.assertBackgroundReachesBottom(navBarPx)
     }
 
     private companion object {

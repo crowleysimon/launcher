@@ -2,13 +2,11 @@ package com.crowleysimon.launcher
 
 import android.content.Intent
 import android.view.KeyEvent
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import com.crowleysimon.launcher.apps.AppEntry
 import com.crowleysimon.launcher.notifications.FilteredNotification
 import com.crowleysimon.launcher.testing.TestDoubles
-import com.crowleysimon.launcher.testing.dispatchKey
+import com.crowleysimon.launcher.testing.robots.LauncherAppRobot
+import com.crowleysimon.launcher.testing.robots.notifications.LauncherNotificationRobot
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -33,7 +31,9 @@ class NotificationLogSettingsRowFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    val launcherApp = LauncherAppRobot()
+
+    private val notifications = LauncherNotificationRobot(launcherApp)
 
     @Before
     fun setUp() {
@@ -43,7 +43,7 @@ class NotificationLogSettingsRowFlowTest {
             app("com.example.launcher", "Launcher"),
         )
         TestDoubles.packageSource.notifyChange()
-        composeRule.waitUntilExactlyOneExists(hasTestTag("tile-0"), 5_000)
+        notifications.awaitTag("tile-0")
     }
 
     @After
@@ -60,14 +60,9 @@ class NotificationLogSettingsRowFlowTest {
         launchIntent = Intent().setClassName(packageName, "$packageName.Main"),
     )
 
-    private fun dispatch(keyCode: Int) {
-        composeRule.runOnUiThread { composeRule.activity.dispatchKey(keyCode) }
-        composeRule.waitForIdle()
-    }
-
     private fun openSettings() {
-        dispatch(KeyEvent.KEYCODE_STAR)
-        composeRule.waitUntilExactlyOneExists(hasText("Default home", substring = true), 5_000)
+        notifications.pressHardwareKey(KeyEvent.KEYCODE_STAR)
+        notifications.awaitText("Default home", substring = true)
     }
 
     @Test
@@ -78,19 +73,19 @@ class NotificationLogSettingsRowFlowTest {
         )
 
         openSettings()
-        composeRule.waitUntilExactlyOneExists(hasText("2 notifications"), 5_000)
+        notifications.awaitText("2 notifications")
 
         TestDoubles.notificationLog.seed(
             FilteredNotification("k1", "com.example.camera", "Ada", "Lunch?", 1L),
             FilteredNotification("k2", "com.example.launcher", "Bo", "Standup?", 2L),
             FilteredNotification("k3", "com.example.camera", "Cy", "Coffee?", 3L),
         )
-        composeRule.waitUntilExactlyOneExists(hasText("3 notifications"), 5_000)
+        notifications.awaitText("3 notifications")
 
         // Row 4 is Notification log: three Downs from the first row.
-        repeat(3) { dispatch(KeyEvent.KEYCODE_DPAD_DOWN) }
-        dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
+        repeat(3) { notifications.pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN) }
+        notifications.pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)
 
-        composeRule.waitUntilExactlyOneExists(hasText("Ada"), 5_000)
+        notifications.awaitText("Ada")
     }
 }

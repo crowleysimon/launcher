@@ -3,23 +3,15 @@ package com.crowleysimon.launcher.ui.screens.hidden
 import android.content.Context
 import android.content.Intent
 import androidx.annotation.StringRes
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import com.crowleysimon.launcher.R
 import com.crowleysimon.launcher.apps.AppEntry
 import com.crowleysimon.launcher.apps.InstalledAppsRepository
-import com.crowleysimon.launcher.settings.HintBarStyle
 import com.crowleysimon.launcher.settings.SettingsStore
 import com.crowleysimon.launcher.testing.FakeIconLoader
 import com.crowleysimon.launcher.testing.FakePackageSource
 import com.crowleysimon.launcher.testing.MainDispatcherRule
 import com.crowleysimon.launcher.testing.testSettingsStore
-import com.crowleysimon.family.ui.components.LocalFamilyHintBarStyle
 import com.crowleysimon.launcher.ui.nav.Navigator
 import com.crowleysimon.launcher.ui.nav.Screen
 import kotlinx.coroutines.CoroutineScope
@@ -45,7 +37,7 @@ import org.robolectric.annotation.Config
 @Config(qualifiers = "w480dp-h960dp")
 class HiddenAppsScreenTest {
     @get:Rule val mainRule = MainDispatcherRule()
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val hiddenApps = HiddenAppsRobot()
 
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private val source = FakePackageSource()
@@ -87,25 +79,16 @@ class HiddenAppsScreenTest {
 
     private fun setContent() {
         navigator = Navigator().apply { push(Screen.HiddenApps) }
-        compose.setContent {
-            MaterialTheme {
-                CompositionLocalProvider(LocalFamilyHintBarStyle provides HintBarStyle.DEFAULT.toFamily()) {
-                    HiddenAppsScreen(navigator = navigator, viewModel = viewModel)
-                }
-            }
-        }
-        // The catalogue has to be in before "empty" means anything.
-        compose.waitUntil(TIMEOUT) { source.entries.isNotEmpty() }
-        compose.waitForIdle()
+        hiddenApps.showScreen(navigator, viewModel, source, TIMEOUT)
     }
 
     @Test
     fun `nothing hidden shows the empty state, not a stale row`() {
         setContent()
 
-        compose.onNodeWithText(str(R.string.title_hidden_apps)).assertExists()
-        compose.onNodeWithText(str(R.string.hidden_empty)).assertExists()
-        compose.onNodeWithText("Maps").assertDoesNotExist()
+        hiddenApps.assertTextExists(str(R.string.title_hidden_apps))
+        hiddenApps.assertTextExists(str(R.string.hidden_empty))
+        hiddenApps.assertTextDoesNotExist("Maps")
     }
 
     @Test
@@ -113,11 +96,11 @@ class HiddenAppsScreenTest {
         write { settings.hide(MAPS); settings.hide(MAIL) }
         setContent()
 
-        compose.onNodeWithText("Maps").assertExists()
-        compose.onNodeWithText("Mail").assertExists()
-        compose.onNodeWithText("Camera").assertDoesNotExist()
-        compose.onNodeWithText(str(R.string.hidden_empty)).assertDoesNotExist()
-        compose.onNodeWithText(headerSubtitle(count = 2)).assertExists()
+        hiddenApps.assertTextExists("Maps")
+        hiddenApps.assertTextExists("Mail")
+        hiddenApps.assertTextDoesNotExist("Camera")
+        hiddenApps.assertTextDoesNotExist(str(R.string.hidden_empty))
+        hiddenApps.assertTextExists(headerSubtitle(count = 2))
     }
 
     @Test
@@ -125,7 +108,7 @@ class HiddenAppsScreenTest {
         write { settings.hide(MAPS) }
         setContent()
 
-        compose.onNodeWithText(headerSubtitle(count = 1)).assertExists()
+        hiddenApps.assertTextExists(headerSubtitle(count = 1))
     }
 
     @Test
@@ -133,12 +116,12 @@ class HiddenAppsScreenTest {
         write { settings.hide(MAPS); settings.hide(MAIL) }
         setContent()
 
-        compose.onNodeWithText("Maps").performClick()
-        compose.waitUntil(TIMEOUT) { runBlocking { settings.hidden.first() } == setOf(MAIL) }
-        compose.waitForIdle()
+        hiddenApps.clickText("Maps")
+        hiddenApps.waitUntil(TIMEOUT) { runBlocking { settings.hidden.first() } == setOf(MAIL) }
+        hiddenApps.waitForIdle()
 
-        compose.onNodeWithText("Maps").assertDoesNotExist()
-        compose.onNodeWithText("Mail").assertExists()
+        hiddenApps.assertTextDoesNotExist("Maps")
+        hiddenApps.assertTextExists("Mail")
     }
 
     @Test
@@ -146,12 +129,10 @@ class HiddenAppsScreenTest {
         write { settings.hide(MAPS) }
         setContent()
 
-        compose.onNodeWithText("Maps").performClick()
-        compose.waitUntil(TIMEOUT) {
-            compose.onAllNodesWithText(str(R.string.hidden_empty)).fetchSemanticsNodes().isNotEmpty()
-        }
+        hiddenApps.clickText("Maps")
+        hiddenApps.waitForText(str(R.string.hidden_empty), TIMEOUT)
 
-        compose.onNodeWithText(str(R.string.hidden_empty)).assertExists()
+        hiddenApps.assertTextExists(str(R.string.hidden_empty))
         assertEquals(emptySet<String>(), runBlocking { settings.hidden.first() })
     }
 
@@ -159,17 +140,15 @@ class HiddenAppsScreenTest {
     fun `a hidden app that was uninstalled drops out of the list`() {
         write { settings.hide(MAPS) }
         setContent()
-        compose.onNodeWithText("Maps").assertExists()
+        hiddenApps.assertTextExists("Maps")
 
         source.entries = listOf(app(CAMERA, "Camera"))
         source.notifyChange()
-        compose.waitUntil(TIMEOUT) {
-            compose.onAllNodesWithText(str(R.string.hidden_empty)).fetchSemanticsNodes().isNotEmpty()
-        }
+        hiddenApps.waitForText(str(R.string.hidden_empty), TIMEOUT)
 
         // The pin stays in settings; only the row goes.
         assertEquals(setOf(MAPS), runBlocking { settings.hidden.first() })
-        compose.onNodeWithText("Maps").assertDoesNotExist()
+        hiddenApps.assertTextDoesNotExist("Maps")
     }
 
     @Test
@@ -177,8 +156,8 @@ class HiddenAppsScreenTest {
         write { settings.hide(MAPS) }
         setContent()
 
-        compose.onNodeWithText(str(R.string.hint_unhide)).assertExists()
-        compose.onNodeWithText("Close").assertDoesNotExist()
+        hiddenApps.assertTextExists(str(R.string.hint_unhide))
+        hiddenApps.assertTextDoesNotExist("Close")
     }
 
     private fun write(block: suspend () -> Unit) = runBlocking { block() }

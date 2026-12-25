@@ -1,15 +1,8 @@
 package com.crowleysimon.launcher
 
-import android.app.Application
 import android.content.Intent
 import android.provider.Settings
 import android.view.KeyEvent
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.performClick
-import androidx.test.core.app.ApplicationProvider
 import com.crowleysimon.launcher.apps.AppEntry
 import com.crowleysimon.launcher.notifications.FilteredNotification
 import com.crowleysimon.launcher.notifications.NotificationLog
@@ -18,7 +11,8 @@ import com.crowleysimon.launcher.testing.FakeNotificationAccess
 import com.crowleysimon.launcher.testing.RealAppLauncherRule
 import com.crowleysimon.launcher.testing.RealNotificationLogRule
 import com.crowleysimon.launcher.testing.TestDoubles
-import com.crowleysimon.launcher.testing.dispatchKey
+import com.crowleysimon.launcher.testing.robots.LauncherAppRobot
+import com.crowleysimon.launcher.testing.robots.role.RealLauncherRobot
 import com.crowleysimon.launcher.testing.onStore
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
@@ -32,7 +26,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
@@ -59,7 +52,9 @@ class RealLauncherFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 3)
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    val composeRule = LauncherAppRobot()
+
+    private val flow = RealLauncherRobot(composeRule)
 
     @Inject
     lateinit var settings: SettingsStore
@@ -81,7 +76,7 @@ class RealLauncherFlowTest {
             app(MAPS, "Maps"),
         )
         TestDoubles.packageSource.notifyChange()
-        composeRule.waitUntilExactlyOneExists(hasText("1. Assign"), 5_000)
+        flow.awaitHomeSetup()
     }
 
     @After
@@ -98,41 +93,16 @@ class RealLauncherFlowTest {
         launchIntent = Intent().setClassName(packageName, "$packageName.Main"),
     )
 
-    private val pump = { composeRule.waitForIdle() }
-
-    private fun dispatch(keyCode: Int) {
-        composeRule.runOnUiThread { composeRule.activity.dispatchKey(keyCode) }
-        composeRule.waitForIdle()
-    }
-
-    private fun application() = ApplicationProvider.getApplicationContext<Application>()
-
-    /** Pops the intent the production launcher started from the application. */
-    private fun awaitStartedIntent(): Intent {
-        composeRule.waitUntil(5_000) { shadowOf(application()).peekNextStartedActivity() != null }
-        return shadowOf(application()).nextStartedActivity
-    }
-
-    private fun openAllApps() {
-        dispatch(KeyEvent.KEYCODE_POUND)
-        composeRule.waitUntilExactlyOneExists(hasText("Type digits to search"), 5_000)
-    }
-
-    /** `#`, then `*` on the focused row: Camera, unpinned. */
-    private fun openActions() {
-        openAllApps()
-        dispatch(KeyEvent.KEYCODE_STAR)
-        composeRule.waitUntilExactlyOneExists(hasText("Assign to slot", substring = true), 5_000)
-    }
+    private val pump = { flow.waitForIdle() }
 
     @Test
     fun `OK on a filled tile starts the real app intent`() {
         onStore(pump) { settings.assignSlot(0, CAMERA) }
-        composeRule.waitUntilExactlyOneExists(hasText("1. Camera"), 5_000)
+        flow.awaitText("1. Camera")
 
-        dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
+        flow.dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
 
-        val started = awaitStartedIntent()
+        val started = flow.awaitStartedIntent()
         assertEquals(CAMERA, started.component?.packageName)
         // Launchers reset a resumed task; the production launcher's own flags.
         assertTrue(
@@ -145,55 +115,54 @@ class RealLauncherFlowTest {
     @Test
     fun `digit 3 starts the real app intent for its slot`() {
         onStore(pump) { settings.assignSlot(2, MAPS) }
-        composeRule.waitUntilExactlyOneExists(hasText("3. Maps"), 5_000)
+        flow.awaitText("3. Maps")
 
-        dispatch(KeyEvent.KEYCODE_3)
+        flow.dispatch(KeyEvent.KEYCODE_3)
 
-        val started = awaitStartedIntent()
+        val started = flow.awaitStartedIntent()
         assertEquals(MAPS, started.component?.packageName)
     }
 
     @Test
     fun `Call starts the real dialer intent`() {
-        dispatch(KeyEvent.KEYCODE_CALL)
+        flow.dispatch(KeyEvent.KEYCODE_CALL)
 
-        val started = awaitStartedIntent()
+        val started = flow.awaitStartedIntent()
         assertEquals(Intent.ACTION_DIAL, started.action)
     }
 
     @Test
     fun `OK on a focused all-apps row starts the real app intent`() {
-        openAllApps()
+        flow.openAllApps()
 
         // Camera sorts first and owns the initial selection.
-        dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
+        flow.dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
 
-        val started = awaitStartedIntent()
+        val started = flow.awaitStartedIntent()
         assertEquals(CAMERA, started.component?.packageName)
     }
 
     @Test
     fun `App info starts the real system details intent`() {
-        openActions()
+        flow.openActions()
 
         // Row 5 is App info.
-        dispatch(KeyEvent.KEYCODE_5)
+        flow.dispatch(KeyEvent.KEYCODE_5)
 
-        val started = awaitStartedIntent()
+        val started = flow.awaitStartedIntent()
         assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, started.action)
         assertEquals("package:$CAMERA", started.data?.toString())
     }
 
     @Test
     fun `confirming the uninstall starts the real package delete intent`() {
-        openActions()
+        flow.openActions()
 
         // Row 6 is Uninstall; the confirm is its own window.
-        dispatch(KeyEvent.KEYCODE_6)
-        composeRule.waitUntilExactlyOneExists(hasText("Uninstall?"), 5_000)
-        composeRule.onNode(hasText("Uninstall") and hasAnyAncestor(isDialog())).performClick()
+        flow.dispatch(KeyEvent.KEYCODE_6)
+        flow.confirmUninstall()
 
-        val started = awaitStartedIntent()
+        val started = flow.awaitStartedIntent()
         assertEquals(Intent.ACTION_DELETE, started.action)
         assertEquals("package:$CAMERA", started.data?.toString())
     }
@@ -203,16 +172,16 @@ class RealLauncherFlowTest {
         // Written straight to the real log with no remembered PendingIntent, as
         // a notification from before the process started would be.
         onStore(pump) { log.record(FilteredNotification("orphan", CHAT, "Standup?", null, 1L)) }
-        composeRule.waitUntilExactlyOneExists(hasText("Filtered (1)"), 5_000)
+        flow.awaitText("Filtered (1)")
 
-        dispatch(KeyEvent.KEYCODE_0)
-        composeRule.waitUntilExactlyOneExists(hasText("Standup?"), 5_000)
-        dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
+        flow.dispatch(KeyEvent.KEYCODE_0)
+        flow.awaitText("Standup?")
+        flow.dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
 
-        val started = awaitStartedIntent()
+        val started = flow.awaitStartedIntent()
         assertEquals(CHAT, started.component?.packageName)
         // Opening the fallback removes the entry from the real log.
-        composeRule.waitUntilExactlyOneExists(hasText("No filtered notifications"), 5_000)
+        flow.awaitText("No filtered notifications")
     }
 
     private companion object {

@@ -2,15 +2,11 @@ package com.crowleysimon.launcher
 
 import android.content.Intent
 import android.view.KeyEvent
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import com.crowleysimon.launcher.apps.AppEntry
 import com.crowleysimon.launcher.notifications.FilteredNotification
 import com.crowleysimon.launcher.testing.FakeNotificationAccess
 import com.crowleysimon.launcher.testing.TestDoubles
-import com.crowleysimon.launcher.testing.dispatchKey
+import com.crowleysimon.launcher.testing.robots.storage.LogEdgesFlowRobot
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -37,7 +33,7 @@ class LogEdgesFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    val composeRule = LogEdgesFlowRobot()
 
     init {
         TestDoubles.notificationAccess = FakeNotificationAccess(initialGranted = true)
@@ -48,7 +44,7 @@ class LogEdgesFlowTest {
         hiltRule.inject()
         TestDoubles.packageSource.entries = listOf(app(CAMERA, "Camera"))
         TestDoubles.packageSource.notifyChange()
-        composeRule.waitUntilExactlyOneExists(hasText("1. Assign"), 5_000)
+        composeRule.awaitText("1. Assign")
     }
 
     @After
@@ -65,39 +61,21 @@ class LogEdgesFlowTest {
         launchIntent = Intent().setClassName(packageName, "$packageName.Main"),
     )
 
-    private fun dispatch(keyCode: Int) {
-        composeRule.runOnUiThread { composeRule.activity.dispatchKey(keyCode) }
-        composeRule.waitForIdle()
-    }
-
-    private fun openLog() {
-        dispatch(KeyEvent.KEYCODE_0)
-    }
-
-    /** The merged row's own text entries (title, text, metadata). */
-    private fun rowTexts(title: String): List<String> {
-        val node = composeRule.onAllNodes(hasText(title)).fetchSemanticsNodes().single()
-        return node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
-    }
-
-    private fun metadataOf(title: String): String =
-        rowTexts(title).single { it.startsWith("Camera · ") }
-
     @Test
     fun `opening an uninstalled app's row reports the failure and keeps the entry`() {
         TestDoubles.notificationLog.seed(
             FilteredNotification("k1", "com.a.ghost", "Ada", "Lunch?", 1L),
         )
-        composeRule.waitUntilExactlyOneExists(hasText("Filtered (1)"), 5_000)
+        composeRule.awaitText("Filtered (1)")
 
-        openLog()
-        composeRule.waitUntilExactlyOneExists(hasText("Ada"), 5_000)
-        dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
+        composeRule.openLog()
+        composeRule.awaitText("Ada")
+        composeRule.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
         // The row has neither a remembered PendingIntent nor an installed app,
         // so it reports and stays.
-        composeRule.waitUntilExactlyOneExists(hasText("Couldn't open com.a.ghost"), 5_000)
-        composeRule.waitUntilExactlyOneExists(hasText("Ada"), 5_000)
+        composeRule.awaitText("Couldn't open com.a.ghost")
+        composeRule.awaitText("Ada")
     }
 
     @Test
@@ -107,13 +85,13 @@ class LogEdgesFlowTest {
             FilteredNotification("now", CAMERA, "Now", null, now),
             FilteredNotification("old", CAMERA, "Old", null, now - Duration.ofDays(90).toMillis()),
         )
-        composeRule.waitUntilExactlyOneExists(hasText("Filtered (2)"), 5_000)
+        composeRule.awaitText("Filtered (2)")
 
-        openLog()
-        composeRule.waitUntilExactlyOneExists(hasText("Now"), 5_000)
+        composeRule.openLog()
+        composeRule.awaitText("Now")
 
-        val today = metadataOf("Now")
-        val older = metadataOf("Old")
+        val today = composeRule.metadataOf("Now", "Camera")
+        val older = composeRule.metadataOf("Old", "Camera")
         assertTrue(
             "today's entry must render a clock time, was '$today'",
             Regex("""\d{1,2}:\d{2}""").containsMatchIn(today),

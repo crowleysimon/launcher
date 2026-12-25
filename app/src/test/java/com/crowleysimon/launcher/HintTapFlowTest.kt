@@ -2,17 +2,13 @@ package com.crowleysimon.launcher
 
 import android.content.Intent
 import android.view.KeyEvent
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import com.crowleysimon.launcher.apps.AppEntry
 import com.crowleysimon.launcher.notifications.FilteredNotification
 import com.crowleysimon.launcher.settings.SettingsStore
 import com.crowleysimon.launcher.testing.FakeNotificationAccess
 import com.crowleysimon.launcher.testing.TestDoubles
-import com.crowleysimon.launcher.testing.dispatchKey
 import com.crowleysimon.launcher.testing.onStore
+import com.crowleysimon.launcher.testing.robots.HintTapFlowRobot
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -42,7 +38,7 @@ class HintTapFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    val hints = HintTapFlowRobot()
 
     @Inject
     lateinit var settings: SettingsStore
@@ -59,7 +55,7 @@ class HintTapFlowTest {
             app(MAPS, "Maps"),
         )
         TestDoubles.packageSource.notifyChange()
-        composeRule.waitUntilExactlyOneExists(hasText("1. Assign"), 5_000)
+        hints.awaitText("1. Assign")
     }
 
     @After
@@ -76,43 +72,33 @@ class HintTapFlowTest {
         launchIntent = Intent().setClassName(packageName, "$packageName.Main"),
     )
 
-    private val pump = { composeRule.waitForIdle() }
+    private val pump = hints.pump
 
-    private fun dispatch(keyCode: Int) {
-        composeRule.runOnUiThread { composeRule.activity.dispatchKey(keyCode) }
-        composeRule.waitForIdle()
-    }
+    private fun dispatch(keyCode: Int) = hints.dispatch(keyCode)
 
-    private fun openAllApps() {
-        dispatch(KeyEvent.KEYCODE_POUND)
-        composeRule.waitUntilExactlyOneExists(hasText("Type digits to search"), 5_000)
-    }
+    private fun openAllApps() = hints.openAllApps()
 
     /** `#`, then `*` on the focused row: Camera, unpinned. */
-    private fun openActions() {
-        openAllApps()
-        dispatch(KeyEvent.KEYCODE_STAR)
-        composeRule.waitUntilExactlyOneExists(hasText("Assign to slot", substring = true), 5_000)
-    }
+    private fun openActions() = hints.openActions()
 
     @Test
     fun `the all-apps actions hint opens app actions for the focused row`() {
         openAllApps()
 
-        composeRule.onNodeWithText("Actions").performClick()
+        hints.clickText("Actions")
 
-        composeRule.waitUntilExactlyOneExists(hasText("Assign to slot", substring = true), 5_000)
+        hints.awaitText("Assign to slot", substring = true)
     }
 
     @Test
     fun `the settings change hint cycles hint bar style`() {
         dispatch(KeyEvent.KEYCODE_STAR)
-        composeRule.waitUntilExactlyOneExists(hasText("Settings"), 5_000)
+        hints.awaitText("Settings")
         repeat(4) { dispatch(KeyEvent.KEYCODE_DPAD_DOWN) }
 
-        composeRule.onNodeWithText("Change").performClick()
+        hints.clickText("Change")
 
-        composeRule.waitUntilExactlyOneExists(hasText("Compact"), 5_000)
+        hints.awaitText("Compact")
     }
 
     @Test
@@ -120,14 +106,14 @@ class HintTapFlowTest {
         TestDoubles.notificationLog.seed(
             FilteredNotification("k1", CAMERA, "Ada", "Lunch?", 1L),
         )
-        composeRule.waitUntilExactlyOneExists(hasText("Filtered (1)"), 5_000)
+        hints.awaitText("Filtered (1)")
 
         dispatch(KeyEvent.KEYCODE_0)
-        composeRule.waitUntilExactlyOneExists(hasText("Ada"), 5_000)
+        hints.awaitText("Ada")
 
-        composeRule.onNodeWithText("Clear").performClick()
+        hints.clickText("Clear")
 
-        composeRule.waitUntilExactlyOneExists(hasText("Clear notifications?"), 5_000)
+        hints.awaitText("Clear notifications?")
         assertTrue(onStore(pump) { TestDoubles.notificationLog.entries.first() }.isNotEmpty())
     }
 

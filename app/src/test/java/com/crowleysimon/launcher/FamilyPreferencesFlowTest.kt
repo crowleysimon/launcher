@@ -1,12 +1,6 @@
 package com.crowleysimon.launcher
 
 import android.content.Intent
-import android.view.KeyEvent
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
 import com.crowleysimon.family.ui.components.FamilyHintBarStyle
 import com.crowleysimon.family.ui.prefs.FamilyPreferences
 import com.crowleysimon.family.ui.prefs.FamilyThemeMode
@@ -14,9 +8,8 @@ import com.crowleysimon.launcher.apps.AppEntry
 import com.crowleysimon.launcher.settings.HintBarStyle
 import com.crowleysimon.launcher.settings.SettingsStore
 import com.crowleysimon.launcher.testing.TestDoubles
-import com.crowleysimon.launcher.testing.dispatchKey
-import com.crowleysimon.launcher.testing.heldKeyEvents
 import com.crowleysimon.launcher.testing.onStore
+import com.crowleysimon.launcher.testing.robots.settings.FamilyPreferencesFlowRobot
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -47,12 +40,12 @@ class FamilyPreferencesFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    val app = FamilyPreferencesFlowRobot()
 
     @Inject
     lateinit var settings: SettingsStore
 
-    private val pump = { composeRule.waitForIdle() }
+    private val pump = { app.waitForIdle() }
 
     @Before
     fun setUp() {
@@ -61,7 +54,7 @@ class FamilyPreferencesFlowTest {
             app("com.example.camera", "Camera"),
         )
         TestDoubles.packageSource.notifyChange()
-        composeRule.waitUntilExactlyOneExists(hasTestTag("tile-0"), 5_000)
+        app.awaitHomeTile()
     }
 
     @After
@@ -78,33 +71,9 @@ class FamilyPreferencesFlowTest {
         launchIntent = Intent().setClassName(packageName, "$packageName.Main"),
     )
 
-    private fun dispatch(keyCode: Int) {
-        composeRule.runOnUiThread { composeRule.activity.dispatchKey(keyCode) }
-        composeRule.waitForIdle()
-    }
+    private fun openSettings() = app.openSettings()
 
-    private fun dispatchHeld(keyCode: Int, repeats: Int = 3) {
-        for (event in heldKeyEvents(keyCode, repeats = repeats)) {
-            composeRule.runOnUiThread { composeRule.activity.dispatchKeyEvent(event) }
-            composeRule.waitForIdle()
-        }
-    }
-
-    private fun pressBack() {
-        composeRule.activityRule.scenario.onActivity {
-            it.onBackPressedDispatcher.onBackPressed()
-        }
-        composeRule.waitForIdle()
-    }
-
-    private fun openSettings() {
-        dispatch(KeyEvent.KEYCODE_STAR)
-        composeRule.waitUntilExactlyOneExists(hasText("Default home", substring = true), 5_000)
-    }
-
-    private fun selectRow(screenRow: Int) {
-        repeat(screenRow - 1) { dispatch(KeyEvent.KEYCODE_DPAD_DOWN) }
-    }
+    private fun selectRow(screenRow: Int) = app.focusSettingsRow(screenRow)
 
     @Test
     fun `family hint bar Off hides Home hints and Settings shows family suffix without reset hint`() {
@@ -114,17 +83,15 @@ class FamilyPreferencesFlowTest {
         )
 
         // With family preference OFF and no local override, Home hides its HintBar.
-        composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithText("All apps").fetchSemanticsNodes().isEmpty()
-        }
-        composeRule.onAllNodesWithText("More").assertCountEquals(0)
+        app.awaitAllAppsHintHidden()
+        app.assertMoreHintAbsent()
         assertNull(onStore(pump) { settings.hintBarStyleOverride.first() })
 
         openSettings()
         selectRow(5)
 
-        composeRule.waitUntilExactlyOneExists(hasText("Off (Family)"), 5_000)
-        composeRule.onAllNodesWithText("Follow family").assertCountEquals(0)
+        app.awaitFamilyHintBarStyle("Off (Family)")
+        app.assertFollowFamilyHintAbsent()
     }
 
     @Test
@@ -133,47 +100,40 @@ class FamilyPreferencesFlowTest {
             themeMode = FamilyThemeMode.SYSTEM,
             hintBarStyle = FamilyHintBarStyle.OFF,
         )
-        composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithText("All apps").fetchSemanticsNodes().isEmpty()
-        }
+        app.awaitAllAppsHintHidden()
 
         // Open Settings and override Hint bar locally from OFF -> DEFAULT.
         openSettings()
         selectRow(5)
-        composeRule.waitUntilExactlyOneExists(hasText("Off (Family)"), 5_000)
+        app.awaitFamilyHintBarStyle("Off (Family)")
 
-        dispatch(KeyEvent.KEYCODE_DPAD_RIGHT)
+        app.cycleFocusedRowRight()
 
-        composeRule.waitUntilExactlyOneExists(hasText("Follow family"), 5_000)
+        app.awaitFollowFamilyHint()
         assertEquals(
             HintBarStyle.DEFAULT,
             onStore(pump) { settings.hintBarStyleOverride.first() },
         )
 
         // Returning to Home shows the HintBar again because the local override wins.
-        pressBack()
-        composeRule.waitUntilExactlyOneExists(hasTestTag("tile-0"), 5_000)
-        composeRule.waitUntilExactlyOneExists(hasText("All apps"), 5_000)
+        app.pressBack()
+        app.awaitHomeWithAllApps()
 
         // Back in Settings row 5, hardware Star resets to following family preferences.
         openSettings()
         selectRow(5)
-        composeRule.waitUntilExactlyOneExists(hasText("Follow family"), 5_000)
+        app.awaitFollowFamilyHint()
 
-        dispatch(KeyEvent.KEYCODE_STAR)
+        app.pressStar()
 
-        composeRule.waitUntilExactlyOneExists(hasText("Off (Family)"), 5_000)
-        composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithText("Follow family").fetchSemanticsNodes().isEmpty()
-        }
+        app.awaitFamilyHintBarStyle("Off (Family)")
+        app.awaitFollowFamilyHintGone()
         assertNull(onStore(pump) { settings.hintBarStyleOverride.first() })
 
         // Returning to Home hides the HintBar again now that family preference is restored.
-        pressBack()
-        composeRule.waitUntilExactlyOneExists(hasTestTag("tile-0"), 5_000)
-        composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithText("All apps").fetchSemanticsNodes().isEmpty()
-        }
+        app.pressBack()
+        app.awaitHomeTile()
+        app.awaitAllAppsHintHidden()
     }
 
     @Test
@@ -185,27 +145,27 @@ class FamilyPreferencesFlowTest {
 
         openSettings()
         selectRow(5)
-        composeRule.waitUntilExactlyOneExists(hasText("Compact (Family)"), 5_000)
+        app.awaitFamilyHintBarStyle("Compact (Family)")
 
         // Override locally: COMPACT -> OFF.
-        dispatch(KeyEvent.KEYCODE_DPAD_RIGHT)
-        composeRule.waitUntil(5_000) {
+        app.cycleFocusedRowRight()
+        app.waitUntil(5_000) {
             onStore(pump) { settings.hintBarStyleOverride.first() } == HintBarStyle.OFF
         }
 
         // Moving to row 6 (Wallpaper dim) and pressing Star must NOT reset the Hint bar override.
-        dispatch(KeyEvent.KEYCODE_DPAD_DOWN)
-        dispatch(KeyEvent.KEYCODE_STAR)
+        app.moveFocusDown()
+        app.pressStar()
         assertEquals(
             HintBarStyle.OFF,
             onStore(pump) { settings.hintBarStyleOverride.first() },
         )
 
         // Moving back to row 5 and holding Star resets cleanly on the initial press.
-        dispatch(KeyEvent.KEYCODE_DPAD_UP)
-        dispatchHeld(KeyEvent.KEYCODE_STAR, repeats = 3)
+        app.moveFocusUp()
+        app.holdStar(repeats = 3)
 
-        composeRule.waitUntilExactlyOneExists(hasText("Compact (Family)"), 5_000)
+        app.awaitFamilyHintBarStyle("Compact (Family)")
         assertNull(onStore(pump) { settings.hintBarStyleOverride.first() })
     }
 
@@ -218,14 +178,14 @@ class FamilyPreferencesFlowTest {
 
         openSettings()
         selectRow(5)
-        composeRule.waitUntilExactlyOneExists(hasText("Compact (Family)"), 5_000)
+        app.awaitFamilyHintBarStyle("Compact (Family)")
 
         TestDoubles.familyPreferences.flow.value = FamilyPreferences(
             themeMode = FamilyThemeMode.DARK,
             hintBarStyle = FamilyHintBarStyle.DEFAULT,
         )
 
-        composeRule.waitUntilExactlyOneExists(hasText("Default (Family)"), 5_000)
+        app.awaitFamilyHintBarStyle("Default (Family)")
         assertNull(onStore(pump) { settings.hintBarStyleOverride.first() })
     }
 }

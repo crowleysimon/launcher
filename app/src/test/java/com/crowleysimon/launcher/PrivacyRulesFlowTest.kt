@@ -2,11 +2,10 @@ package com.crowleysimon.launcher
 
 import android.content.Context
 import android.content.pm.ApplicationInfo
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.test.core.app.ApplicationProvider
 import com.crowleysimon.launcher.apps.AppEntry
 import com.crowleysimon.launcher.testing.TestDoubles
+import com.crowleysimon.launcher.testing.robots.storage.PrivacyRulesFlowRobot
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -38,7 +37,7 @@ class PrivacyRulesFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    val composeRule = PrivacyRulesFlowRobot()
 
     @Before
     fun setUp() {
@@ -55,7 +54,7 @@ class PrivacyRulesFlowTest {
             ),
         )
         TestDoubles.packageSource.notifyChange()
-        composeRule.waitUntilExactlyOneExists(hasTestTag("tile-0"), 5_000)
+        composeRule.awaitTag("tile-0")
     }
 
     @After

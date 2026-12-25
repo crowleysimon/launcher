@@ -1,56 +1,10 @@
 package com.crowleysimon.launcher.ui.screens.rename
 
-import android.content.Context
-import android.content.Intent
-import android.os.SystemClock
-import android.view.KeyEvent
-import androidx.activity.ComponentActivity
-import androidx.annotation.StringRes
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.test.pressKey
-import androidx.compose.ui.text.TextRange
-import androidx.test.core.app.ApplicationProvider
-import com.crowleysimon.launcher.R
-import com.crowleysimon.launcher.apps.AppEntry
-import com.crowleysimon.launcher.apps.InstalledAppsRepository
-import com.crowleysimon.launcher.settings.HintBarStyle
-import com.crowleysimon.launcher.settings.SettingsStore
-import com.crowleysimon.launcher.testing.FakePackageSource
 import com.crowleysimon.launcher.testing.MainDispatcherRule
-import com.crowleysimon.launcher.testing.dispatchKeyEventPreIme
-import com.crowleysimon.launcher.testing.heldKeyEvents
-import com.crowleysimon.launcher.testing.testSettingsStore
-import com.crowleysimon.family.ui.components.LocalFamilyHintBarStyle
-import com.crowleysimon.launcher.ui.nav.AppController
-import com.crowleysimon.launcher.ui.nav.HardwareKey
-import com.crowleysimon.launcher.ui.nav.Navigator
-import com.crowleysimon.launcher.ui.nav.Screen
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import com.crowleysimon.launcher.testing.robots.rename.RenameScreenRobot
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -68,137 +22,76 @@ import org.robolectric.annotation.Config
 class RenameScreenTest {
     @get:Rule val mainRule = MainDispatcherRule()
 
-    // `createAndroidComposeRule` (non-`v2`) is deprecated in favour of
-    // `junit4.v2.createAndroidComposeRule`, but the v2 rule does not deliver
-    // key input to the window (as in DialogKeysFlowTest), so the deprecation
-    // is knowingly accepted until v2 can route those keys.
-    @Suppress("DEPRECATION")
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
-
-    private val context = ApplicationProvider.getApplicationContext<Context>()
-    private val source = FakePackageSource()
-    private val scope = CoroutineScope(UnconfinedTestDispatcher() + SupervisorJob())
-    private lateinit var settings: SettingsStore
-    private lateinit var repository: InstalledAppsRepository
-    private lateinit var viewModel: RenameViewModel
-    private lateinit var navigator: Navigator
-    private lateinit var controller: AppController
+    @get:Rule val rename = RenameScreenRobot()
 
     @Before
     fun setUp() {
-        settings = testSettingsStore(context, scope)
-        source.entries = listOf(
-            AppEntry(
-                packageName = CAMERA,
-                activityName = "$CAMERA.Main",
-                label = "Camera",
-                installedLabel = "Camera",
-                versionCode = 1L,
-                isSystem = false,
-                launchIntent = Intent().setClassName(CAMERA, "$CAMERA.Main"),
-            ),
-        )
-        repository = InstalledAppsRepository(source, settings, UnconfinedTestDispatcher(), scope)
-        viewModel = RenameViewModel(repository = repository, settings = settings)
+        rename.setUp()
     }
 
     @After
     fun tearDown() {
-        scope.cancel()
-    }
-
-    private fun str(@StringRes id: Int, vararg args: Any): String = context.getString(id, *args)
-
-    private fun setContent(packageName: String = CAMERA) {
-        navigator = Navigator().apply { push(Screen.Rename(packageName)) }
-        controller = AppController(navigator)
-        compose.setContent {
-            MaterialTheme {
-                CompositionLocalProvider(LocalFamilyHintBarStyle provides HintBarStyle.DEFAULT.toFamily()) {
-                    RenameScreen(
-                        navigator = navigator,
-                        controller = controller,
-                        viewModel = viewModel,
-                    )
-                }
-            }
-        }
-        // bind() seeds the field, so waiting for the package name is enough.
-        compose.waitUntil(TIMEOUT) { viewModel.state.value.packageName == packageName }
-        compose.waitForIdle()
+        rename.tearDown()
     }
 
     @Test
     fun `the field opens on the current name under the installed one`() {
-        setContent()
+        rename.showScreen()
 
-        compose.onNodeWithText(str(R.string.rename_title)).assertExists()
-        compose.onNodeWithText("  Camera").assertExists()
-        compose.onNodeWithText(str(R.string.rename_field)).assertIsDisplayed()
-        field().assertIsDisplayed()
-        // The header spells the same word with two leading spaces, so an exact
-        // match on the bare name can only be the field.
-        compose.onNodeWithText("Camera").assertIsDisplayed()
+        rename.assertCurrentNameOpens()
     }
 
     @Test
     fun `an already renamed app opens on its custom name`() {
-        write { settings.setLabel(CAMERA, "Snap") }
-        setContent()
+        rename.setCustomLabel("Snap")
+        rename.showScreen()
 
         // The header shows the installed name, the field the custom one.
-        compose.onNodeWithText("  Camera").assertExists()
-        compose.onNodeWithText("Snap").assertIsDisplayed()
+        rename.assertCustomNameOpens()
     }
 
     @Test
     fun `the hint bar is the only save control`() {
-        setContent()
+        rename.showScreen()
 
         // The unreachable Save row is gone, leaving the tappable OK Save hint
         // as the screen's one save control.
-        compose.onNodeWithTag("rename-save").assertDoesNotExist()
-        compose.onNodeWithTag("hint-OK").assertIsDisplayed()
-        // "Save" is only the hint now. The prefilled name leaves the field
-        // non-empty, so the one Back hint reads Erase, not Cancel.
-        compose.onAllNodesWithText(str(R.string.hint_save)).assertCountEquals(1)
-        compose.onAllNodesWithText(str(R.string.hint_erase)).assertCountEquals(1)
-        compose.onNodeWithText(str(R.string.hint_erase)).assertExists()
+        rename.assertHintBarIsOnlySaveControl()
     }
 
     @Test
     fun `typing and saving stores the custom label and goes back`() {
-        setContent()
+        rename.showScreen()
 
-        field().performTextReplacement("Snap")
-        compose.onNodeWithTag("hint-OK").performClick()
-        compose.waitUntil(TIMEOUT) { navigator.current == Screen.Home }
+        rename.replaceText("Snap")
+        rename.clickSaveHint()
+        rename.awaitHome()
 
-        assertEquals("Snap", runBlocking { settings.labels.first() }[CAMERA])
+        assertEquals("Snap", rename.customLabel())
     }
 
     @Test
     fun `a raw hardware OK saves the typed name`() {
-        setContent()
+        rename.showScreen()
 
         // Shortcuts are off and the hint bar takes no focus, so hardware OK
         // reaches the screen as a plain key event. It must still save.
-        field().performTextReplacement("Snap")
-        compose.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
-        compose.waitUntil(TIMEOUT) { navigator.current == Screen.Home }
+        rename.replaceText("Snap")
+        rename.pressRawOk()
+        rename.awaitHome()
 
-        assertEquals("Snap", runBlocking { settings.labels.first() }[CAMERA])
+        assertEquals("Snap", rename.customLabel())
     }
 
     @Test
     fun `a raw hardware Enter saves the typed name`() {
-        setContent()
+        rename.showScreen()
 
-        field().performTextReplacement("Snap")
-        compose.onRoot().performKeyInput { pressKey(Key.Enter) }
-        compose.waitUntil(TIMEOUT) { navigator.current == Screen.Home }
+        rename.replaceText("Snap")
+        rename.pressRawEnter()
+        rename.awaitHome()
 
-        assertEquals("Snap", runBlocking { settings.labels.first() }[CAMERA])
+        assertEquals("Snap", rename.customLabel())
     }
 
     @Test
@@ -207,157 +100,101 @@ class RenameScreenTest {
         // `literalDigit`: the proof runner reverts the production change and
         // recompiles these tests, so a test naming the new function would fail
         // to build before it could fail as a test.
-        setContent()
+        rename.showScreen()
 
         // Drive the pre-IME stage that ViewRootImpl runs before TT9 gets the
         // key. An IME consumes any digit that reaches it, so these must be
         // consumed before the keyboard and still type the literal digit.
-        digitKeyCodes.forEach { keyCode ->
-            val downTime = SystemClock.uptimeMillis()
-            assertTrue(
-                "digit down must be consumed before the IME",
-                dispatchPreIme(
-                    KeyEvent(downTime, downTime, KeyEvent.ACTION_DOWN, keyCode, 0),
-                ),
-            )
-            assertTrue(
-                "digit up must be consumed before the IME",
-                dispatchPreIme(
-                    KeyEvent(downTime, downTime, KeyEvent.ACTION_UP, keyCode, 0),
-                ),
-            )
-        }
-        assertEquals("0123456789", viewModel.state.value.text)
-        assertEquals(TextRange(10), viewModel.state.value.selection)
+        rename.typeLiteralDigitsPreIme()
+        rename.assertTextAndSelection("0123456789", caret = 10)
 
         // A real hold is DOWN(0), DOWN(1...), UP: without consuming the
         // repeats and appending only on the initial press, the field would
         // take one digit per repeat instead of one per key.
-        field().performTextReplacement("")
-        compose.waitForIdle()
-        digitKeyCodes.forEach { keyCode ->
-            heldKeyEvents(keyCode, repeats = 3).forEach { event ->
-                assertTrue(
-                    "held digit event must be consumed before the IME",
-                    dispatchPreIme(event),
-                )
-            }
-        }
-        assertEquals("0123456789", viewModel.state.value.text)
-    }
-
-    /** Sends [event] through the pre-IME path a real IME sits behind. */
-    private fun dispatchPreIme(event: KeyEvent): Boolean {
-        val consumed = compose.runOnUiThread {
-            compose.activity.dispatchKeyEventPreIme(event)
-        }
-        compose.waitForIdle()
-        return consumed
+        rename.replaceText("")
+        rename.waitForIdle()
+        rename.typeHeldDigitsPreIme()
+        rename.assertText("0123456789")
     }
 
     @Test
     fun `the field opens with the whole name selected`() {
-        setContent()
+        rename.showScreen()
 
         // bind() seeds the selection over the full prefill, so the first key
         // the IME delivers replaces the old name instead of splicing into it:
         // a keypad-only handset has no visible caret to aim.
-        assertEquals(
-            TextRange(0, "Camera".length),
-            field().fetchSemanticsNode()
-                .config
-                .getOrNull(SemanticsProperties.TextSelectionRange),
-        )
+        rename.assertWholeNameSelected("Camera")
     }
 
     @Test
     fun `typing replaces the opened name rather than splicing into it`() {
-        setContent()
+        rename.showScreen()
 
         // The IME swaps the seeded selection for the typed text, so the name
         // is what was typed, not the typed letters glued in front of the old
         // label.
-        field().performTextInput("Snap")
-        compose.waitForIdle()
+        rename.inputText("Snap")
+        rename.waitForIdle()
 
-        assertEquals("Snap", viewModel.state.value.text)
+        rename.assertText("Snap")
     }
 
     @Test
     fun `an empty field is treated as reset, not as a blank name`() {
-        setContent()
+        rename.showScreen()
 
-        field().performTextReplacement("")
-        compose.onNodeWithTag("hint-OK").performClick()
-        compose.waitUntil(TIMEOUT) { navigator.current == Screen.Home }
+        rename.replaceText("")
+        rename.clickSaveHint()
+        rename.awaitHome()
 
-        assertEquals(emptyMap<String, String>(), runBlocking { settings.labels.first() })
+        assertEquals(emptyMap<String, String>(), rename.labels())
     }
 
     @Test
     fun `the back hint shows erase while the field has text and disappears when empty`() {
-        write { settings.setLabel(CAMERA, "Snap") }
-        setContent()
+        rename.setCustomLabel("Snap")
+        rename.showScreen()
 
         // The IME owns Back while the field has text — each press erases one
         // character — so the Back hint reads Erase.
-        compose.onNodeWithText(str(R.string.hint_erase)).assertExists()
+        rename.assertEraseHintExists()
 
         // Emptying the field hands Back to LauncherRoot's BackHandler (normal
         // Back), so the non-obvious Erase hint disappears.
-        field().performTextReplacement("")
-        compose.onAllNodesWithText(str(R.string.hint_erase)).assertCountEquals(0)
-        compose.onAllNodesWithText(str(R.string.hint_save)).assertCountEquals(1)
+        rename.replaceText("")
+        rename.assertHintsForEmptyField()
     }
 
     @Test
     fun `the screen holds the hardware shortcuts off for the keyboard`() {
-        setContent()
+        rename.showScreen()
 
         // The IME owns the keypad while renaming: family section 1.
-        assertFalse(controller.hardwareShortcutsEnabled)
-        assertFalse(controller.handleDigit(5))
-        assertFalse(controller.handleKey(HardwareKey.Star))
+        assertFalse(rename.hardwareShortcutsEnabled())
+        assertFalse(rename.handleDigit(5))
+        assertFalse(rename.handleStar())
     }
 
     @Test
     fun `an app that is not installed still offers an editable field`() {
-        setContent("com.a.gone")
+        rename.showScreen("com.a.gone")
 
-        compose.onNodeWithText(str(R.string.rename_title)).assertExists()
-        compose.onNodeWithText("  com.a.gone").assertExists()
-        compose.onNodeWithTag("hint-OK").assertIsDisplayed()
+        rename.assertMissingAppOpens()
     }
 
     @Test
     fun `a saved name is shown by the catalogue, not by the fake source`() {
-        setContent()
+        rename.showScreen()
 
-        field().performTextReplacement("Snap")
-        compose.onNodeWithTag("hint-OK").performClick()
-        compose.waitUntil(TIMEOUT) { runBlocking { settings.labels.first() }[CAMERA] == "Snap" }
+        rename.replaceText("Snap")
+        rename.clickSaveHint()
+        rename.awaitCustomLabel("Snap")
 
         // The package manager still reports "Camera"; only the store overrides it,
         // and the header still names the installed label.
-        assertEquals("Camera", source.entries.single().label)
-        assertEquals("Snap", repository.entries.value.single().label)
-        assertEquals("Camera", viewModel.state.value.installedLabel)
-    }
-
-    /** The only editable node on the screen. */
-    private fun field() = compose.onNode(hasSetTextAction())
-
-    private fun write(block: suspend () -> Unit) = runBlocking { block() }
-
-    private companion object {
-        const val CAMERA = "com.a.camera"
-        const val TIMEOUT = 5_000L
-
-        val digitKeyCodes: List<Int> = listOf(
-            KeyEvent.KEYCODE_0, KeyEvent.KEYCODE_1, KeyEvent.KEYCODE_2,
-            KeyEvent.KEYCODE_3, KeyEvent.KEYCODE_4, KeyEvent.KEYCODE_5,
-            KeyEvent.KEYCODE_6, KeyEvent.KEYCODE_7, KeyEvent.KEYCODE_8,
-            KeyEvent.KEYCODE_9,
-        )
+        assertEquals("Camera", rename.sourceLabel())
+        assertEquals("Snap", rename.catalogueLabel())
+        assertEquals("Camera", rename.installedLabel())
     }
 }

@@ -1,22 +1,15 @@
 package com.crowleysimon.launcher
 
-import android.content.Intent
 import android.view.KeyEvent
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isSelected
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import com.crowleysimon.launcher.apps.AppEntry
 import com.crowleysimon.launcher.settings.SettingsStore
 import com.crowleysimon.launcher.testing.TestDoubles
-import com.crowleysimon.launcher.testing.dispatchKey
-import com.crowleysimon.launcher.testing.onStore
+import com.crowleysimon.launcher.testing.robots.LauncherAppRobot
+import com.crowleysimon.launcher.testing.robots.homeactivity.HomeActivityRobot
+import com.crowleysimon.launcher.testing.robots.homeactivity.testApp
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
 import javax.inject.Inject
-import kotlinx.coroutines.flow.first
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -35,25 +28,25 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(application = HiltTestApplication::class, sdk = [34], qualifiers = "w270dp-h360dp")
 class AllAppsEdgesFlowTest {
-
     @get:Rule(order = 0)
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    val app = LauncherAppRobot()
 
     @Inject
     lateinit var settings: SettingsStore
 
+    private val launcher = HomeActivityRobot(app)
+
     @Before
     fun setUp() {
         hiltRule.inject()
-        TestDoubles.packageSource.entries = listOf(
-            app(CAMERA, "Camera"),
-            app(MAPS, "Google Maps"),
+        launcher.givenApps(
+            testApp(CAMERA, "Camera"),
+            testApp(MAPS, "Google Maps"),
         )
-        TestDoubles.packageSource.notifyChange()
-        composeRule.waitUntilExactlyOneExists(hasText("1. Assign"), 5_000)
+        launcher.home.awaitUnassigned()
     }
 
     @After
@@ -61,106 +54,75 @@ class AllAppsEdgesFlowTest {
         TestDoubles.reset()
     }
 
-    private fun app(packageName: String, label: String) = AppEntry(
-        packageName = packageName,
-        activityName = "$packageName.Main",
-        label = label,
-        versionCode = 1L,
-        isSystem = false,
-        launchIntent = Intent().setClassName(packageName, "$packageName.Main"),
-    )
-
-    private val pump = { composeRule.waitForIdle() }
-
-    private fun dispatch(keyCode: Int) {
-        composeRule.runOnUiThread { composeRule.activity.dispatchKey(keyCode) }
-        composeRule.waitForIdle()
-    }
-
-    private fun openAllApps() {
-        dispatch(KeyEvent.KEYCODE_POUND)
-        composeRule.waitUntilExactlyOneExists(hasText("Type digits to search"), 5_000)
-    }
-
     @Test
     fun `zero renders as a space and matches consecutive words`() {
-        openAllApps()
+        launcher.allApps.open()
 
         // "google maps" on T9 with the space typed as 0.
-        for (digit in "46645306277") dispatch(KeyEvent.KEYCODE_0 + (digit - '0'))
+        launcher.typeDigits("46645306277")
 
-        composeRule.waitUntilExactlyOneExists(hasText("466453 6277"), 5_000)
-        composeRule.waitUntilExactlyOneExists(hasText("Google Maps"), 5_000)
+        launcher.allApps.awaitQuery("466453 6277")
+        launcher.allApps.awaitApp("Google Maps")
     }
 
     @Test
     fun `OK assigns the focused app to slot 3`() {
-        dispatch(KeyEvent.KEYCODE_3)
-        composeRule.waitUntilExactlyOneExists(hasText("Slot 3 · Choose an app"), 5_000)
-        composeRule.onAllNodesWithText("Open").assertCountEquals(0)
+        launcher.press(KeyEvent.KEYCODE_3)
+        launcher.slotPicker.awaitSlot(3)
+        launcher.slotPicker.assertNoOpenAction()
 
-        dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
-        composeRule.waitUntilExactlyOneExists(hasText("3. Camera"), 5_000)
+        launcher.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        launcher.home.awaitPinned(3, "Camera")
 
-        assertEquals(CAMERA, onStore(pump) { settings.slots.first()[2] })
+        assertEquals(CAMERA, launcher.store.slot(settings, 2))
     }
 
     @Test
     fun `a query that matches nothing explains that Back erases a digit`() {
-        openAllApps()
+        launcher.allApps.open()
 
-        dispatch(KeyEvent.KEYCODE_5)
-        dispatch(KeyEvent.KEYCODE_2)
+        launcher.typeDigits("52")
 
         // Neither label starts 5-2, so the screen explains the empty result:
         // the hint must name the erase, not promise that Back clears it all.
-        composeRule.waitUntilExactlyOneExists(hasText("No apps match"), 5_000)
-        composeRule.onAllNodesWithText("Press Back to clear the search").assertCountEquals(0)
-        composeRule.waitUntilExactlyOneExists(hasText("Press Back to erase a digit"), 5_000)
+        launcher.allApps.awaitNoAppsMatch()
+        launcher.allApps.assertClearSearchHintAbsent()
+        launcher.allApps.awaitEraseDigitHint()
 
         // One Back drops only the last digit: the strip still holds "5", and
         // the hint that stays on screen still names the erase.
-        dispatch(KeyEvent.KEYCODE_BACK)
-        composeRule.waitUntilExactlyOneExists(hasText("5"), 5_000)
-        composeRule.onAllNodesWithText("52").assertCountEquals(0)
-        composeRule.waitUntilExactlyOneExists(hasText("Press Back to erase a digit"), 5_000)
+        launcher.press(KeyEvent.KEYCODE_BACK)
+        launcher.allApps.awaitQuery("5")
+        launcher.allApps.assertQueryAbsent("52")
+        launcher.allApps.awaitEraseDigitHint()
     }
 
     @Test
     fun `leaving all apps for good clears the query`() {
-        openAllApps()
-        dispatch(KeyEvent.KEYCODE_5)
-        dispatch(KeyEvent.KEYCODE_2)
-        composeRule.waitUntilExactlyOneExists(hasText("52"), 5_000)
+        launcher.allApps.open()
+        launcher.typeDigits("52")
+        launcher.allApps.awaitQuery("52")
 
         // Home resets navigation with the query still typed: this is a final
         // leave, not a Back erase.
-        composeRule.runOnUiThread {
-            composeRule.activity.onNewIntent(
-                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
-            )
-        }
-        composeRule.waitForIdle()
-        composeRule.waitUntilExactlyOneExists(hasText("1. Assign"), 5_000)
+        launcher.sendHomeIntent()
+        launcher.home.awaitUnassigned()
 
-        openAllApps()
+        launcher.allApps.open()
 
         // The query is gone, so the strip shows its placeholder, not "52".
-        composeRule.waitUntilExactlyOneExists(hasText("Type digits to search"), 5_000)
-        composeRule.onAllNodesWithText("52").assertCountEquals(0)
+        launcher.allApps.awaitSearchPrompt()
+        launcher.allApps.assertQueryAbsent("52")
     }
 
     @Test
     fun `a custom label moves the app to its sort position`() {
-        onStore(pump) { settings.setLabel(MAPS, "Aerial") }
-        openAllApps()
+        launcher.store.setLabel(settings, MAPS, "Aerial")
+        launcher.allApps.open()
 
         // "Aerial" sorts before "Camera", so it owns the initial selection.
-        composeRule.waitUntil(5_000) {
-            composeRule.onAllNodes(hasText("Aerial") and isSelected())
-                .fetchSemanticsNodes().isNotEmpty()
-        }
-        assertEquals("Aerial", onStore(pump) { settings.labels.first()[MAPS] })
+        launcher.allApps.awaitSelectedRow("Aerial")
+        assertEquals("Aerial", launcher.store.label(settings, MAPS))
     }
 
     private companion object {

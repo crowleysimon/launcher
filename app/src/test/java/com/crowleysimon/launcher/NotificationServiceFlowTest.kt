@@ -5,15 +5,7 @@ import android.app.Notification
 import android.app.PendingIntent
 import android.content.Intent
 import android.net.Uri
-import android.os.Looper
 import android.view.KeyEvent
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import com.crowleysimon.launcher.apps.AppEntry
 import com.crowleysimon.launcher.notifications.FilteredNotification
@@ -24,8 +16,9 @@ import com.crowleysimon.launcher.settings.SettingsStore
 import com.crowleysimon.launcher.testing.FakeNotificationAccess
 import com.crowleysimon.launcher.testing.RealNotificationLogRule
 import com.crowleysimon.launcher.testing.TestDoubles
-import com.crowleysimon.launcher.testing.dispatchKey
 import com.crowleysimon.launcher.testing.onStore
+import com.crowleysimon.launcher.testing.robots.LauncherAppRobot
+import com.crowleysimon.launcher.testing.robots.notifications.LauncherNotificationRobot
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -85,7 +78,9 @@ class NotificationServiceFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 2)
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    val launcherApp = LauncherAppRobot()
+
+    private val notifications = LauncherNotificationRobot(launcherApp)
 
     @Inject
     lateinit var settings: SettingsStore
@@ -103,7 +98,7 @@ class NotificationServiceFlowTest {
         hiltRule.inject()
         TestDoubles.packageSource.entries = listOf(app(CHAT, "Chat"))
         TestDoubles.packageSource.notifyChange()
-        composeRule.waitUntilExactlyOneExists(hasTestTag("tile-0"), 5_000)
+        notifications.awaitTag("tile-0")
     }
 
     @After
@@ -122,7 +117,7 @@ class NotificationServiceFlowTest {
         launchIntent = Intent().setClassName(packageName, "$packageName.Main"),
     )
 
-    private val pump = { composeRule.waitForIdle() }
+    private val pump = { notifications.waitForIdle() }
 
     /** The real service, created the way the system creates it. */
     private fun service(): FilteredNotificationListenerService =
@@ -171,7 +166,7 @@ class NotificationServiceFlowTest {
         val key = post(CHAT)
         service().onNotificationPosted(service().activeNotifications.first { it.key == key })
 
-        composeRule.waitUntil(LOG_WAIT) { entries().isNotEmpty() }
+        notifications.waitUntil(LOG_WAIT) { entries().isNotEmpty() }
         val recorded = entries().single()
         assertEquals(key, recorded.key)
         assertEquals(CHAT, recorded.packageName)
@@ -179,7 +174,7 @@ class NotificationServiceFlowTest {
         assertEquals("with Bo", recorded.text)
         // A PendingIntent cannot be persisted, so it is held in memory only: the
         // log row will reopen the notification itself rather than the app.
-        composeRule.waitUntil(LOG_WAIT) { openTargets.get(key) != null }
+        notifications.waitUntil(LOG_WAIT) { openTargets.get(key) != null }
     }
 
     @Test
@@ -189,7 +184,7 @@ class NotificationServiceFlowTest {
         service().onNotificationPosted(service().activeNotifications.first { it.key == key })
         // The connect sweep is the other path into the same decision.
         service().onListenerConnected()
-        idle()
+        notifications.idleMainLooperAndCompose()
 
         assertTrue("an unfiltered post must not be logged", entries().isEmpty())
         assertNull("an unfiltered post must not be remembered", openTargets.get(key))
@@ -200,7 +195,7 @@ class NotificationServiceFlowTest {
         val filteredKey = post(CHAT, title = "Standup?")
         service().onNotificationPosted(service().activeNotifications.first { it.key == filteredKey })
 
-        composeRule.waitUntil(LOG_WAIT) { entries().any { it.key == filteredKey } }
+        notifications.waitUntil(LOG_WAIT) { entries().any { it.key == filteredKey } }
     }
 
     @Test
@@ -215,7 +210,7 @@ class NotificationServiceFlowTest {
         val key = post(ownPackage(), title = "Slot saved")
         service().onNotificationPosted(service().activeNotifications.first { it.key == key })
         service().onListenerConnected()
-        idle()
+        notifications.idleMainLooperAndCompose()
 
         assertTrue(entries().isEmpty())
         assertNull(openTargets.get(key))
@@ -227,7 +222,7 @@ class NotificationServiceFlowTest {
         // filtering is a decision about posts, not a retroactive one.
         val key = post(CHAT)
         service().onListenerConnected()
-        idle()
+        notifications.idleMainLooperAndCompose()
         assertTrue("an allowed notification must survive the first connect", entries().isEmpty())
 
         onStore(pump) { settings.filter(CHAT) }
@@ -235,7 +230,7 @@ class NotificationServiceFlowTest {
         // Now the user filters Chat and the service (re-)connects.
         service().onListenerConnected()
 
-        composeRule.waitUntil(LOG_WAIT) { entries().any { it.key == key } }
+        notifications.waitUntil(LOG_WAIT) { entries().any { it.key == key } }
         assertEquals("Lunch?", entries().first { it.key == key }.title)
     }
 
@@ -245,14 +240,14 @@ class NotificationServiceFlowTest {
 
         val key = post(CHAT)
         service().onNotificationPosted(service().activeNotifications.first { it.key == key })
-        composeRule.waitUntil(LOG_WAIT) { entries().isNotEmpty() }
+        notifications.waitUntil(LOG_WAIT) { entries().isNotEmpty() }
 
-        dispatch(KeyEvent.KEYCODE_0)
-        composeRule.waitUntilExactlyOneExists(hasText("Lunch?"), 5_000)
-        composeRule.waitUntilExactlyOneExists(hasText("with Bo"), 5_000)
+        notifications.pressHardwareKey(KeyEvent.KEYCODE_0)
+        notifications.awaitText("Lunch?")
+        notifications.awaitText("with Bo")
         // The metadata line is "<app label> · <formatted time>"; only the time
         // is wall-clock dependent, so the label prefix is the assertion.
-        composeRule.onNodeWithText("Chat · ", substring = true).assertExists()
+        notifications.assertTextExists("Chat · ", substring = true)
     }
 
     @Test
@@ -262,12 +257,12 @@ class NotificationServiceFlowTest {
         service()
         val key = post(CHAT)
         service().onListenerConnected()
-        idle()
+        notifications.idleMainLooperAndCompose()
         assertTrue("an allowed notification must not be logged on connect", entries().isEmpty())
 
         onStore(pump) { settings.filter(CHAT) }
 
-        composeRule.waitUntil(LOG_WAIT) { entries().any { it.key == key } }
+        notifications.waitUntil(LOG_WAIT) { entries().any { it.key == key } }
     }
 
     @Test
@@ -275,12 +270,12 @@ class NotificationServiceFlowTest {
         onStore(pump) { settings.filter(CHAT) }
         val key = post(CHAT)
         service().onNotificationPosted(service().activeNotifications.first { it.key == key })
-        composeRule.waitUntil(LOG_WAIT) { entries().isNotEmpty() }
+        notifications.waitUntil(LOG_WAIT) { entries().isNotEmpty() }
 
         // 0 opens the log; OK opens the row the service wrote.
-        dispatch(KeyEvent.KEYCODE_0)
-        composeRule.waitUntilExactlyOneExists(hasText("Lunch?"), 5_000)
-        dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
+        notifications.pressHardwareKey(KeyEvent.KEYCODE_0)
+        notifications.awaitText("Lunch?")
+        notifications.pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)
 
         val started = nextAppStartedIntent()
         assertEquals(PROBE_ACTION, started?.action)
@@ -290,8 +285,8 @@ class NotificationServiceFlowTest {
             TestDoubles.appLauncher.launched.isEmpty(),
         )
         // Opening consumes the entry and forgets the remembered intent.
-        composeRule.waitUntil(LOG_WAIT) { entries().isEmpty() }
-        composeRule.waitUntil(LOG_WAIT) { openTargets.get(key) == null }
+        notifications.waitUntil(LOG_WAIT) { entries().isEmpty() }
+        notifications.waitUntil(LOG_WAIT) { openTargets.get(key) == null }
     }
 
     @Test
@@ -300,19 +295,19 @@ class NotificationServiceFlowTest {
             log.record(FilteredNotification("k1", CHAT, "Ada", "Lunch?", 1L))
             log.record(FilteredNotification("k2", CHAT, "Bo", "Standup?", 2L))
         }
-        composeRule.waitUntilExactlyOneExists(hasText("Filtered (2)"), 5_000)
+        notifications.awaitText("Filtered (2)")
 
-        dispatch(KeyEvent.KEYCODE_0)
-        composeRule.waitUntilExactlyOneExists(hasText("Ada"), 5_000)
-        dispatch(KeyEvent.KEYCODE_STAR)
-        composeRule.waitUntilExactlyOneExists(hasText("Clear notifications?"), 5_000)
+        notifications.pressHardwareKey(KeyEvent.KEYCODE_0)
+        notifications.awaitText("Ada")
+        notifications.pressHardwareKey(KeyEvent.KEYCODE_STAR)
+        notifications.awaitText("Clear notifications?")
 
         // The confirm dialog is its own window; DialogKeysFlowTest drives its
         // keys, this proves the clear reaches the real DataStore.
-        composeRule.onNode(hasText("Clear") and hasAnyAncestor(isDialog())).performClick()
+        notifications.clickDialogButton("Clear")
 
-        composeRule.waitUntilExactlyOneExists(hasText("No filtered notifications"), 5_000)
-        composeRule.waitUntil(LOG_WAIT) { entries().isEmpty() }
+        notifications.awaitText("No filtered notifications")
+        notifications.waitUntil(LOG_WAIT) { entries().isEmpty() }
     }
 
     @Test
@@ -322,26 +317,14 @@ class NotificationServiceFlowTest {
         onStore(pump) {
             log.record(FilteredNotification("orphan", CHAT, "Standup?", null, 1L))
         }
-        composeRule.waitUntilExactlyOneExists(hasText("Filtered (1)"), 5_000)
+        notifications.awaitText("Filtered (1)")
 
-        dispatch(KeyEvent.KEYCODE_0)
-        composeRule.waitUntilExactlyOneExists(hasText("Standup?"), 5_000)
-        dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
+        notifications.pressHardwareKey(KeyEvent.KEYCODE_0)
+        notifications.awaitText("Standup?")
+        notifications.pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)
 
-        composeRule.waitUntil(5_000) { TestDoubles.appLauncher.launched.isNotEmpty() }
+        notifications.waitUntil(5_000) { TestDoubles.appLauncher.launched.isNotEmpty() }
         assertEquals(CHAT, TestDoubles.appLauncher.launched.single().component?.packageName)
-    }
-
-    private fun dispatch(keyCode: Int) {
-        composeRule.runOnUiThread { composeRule.activity.dispatchKey(keyCode) }
-        composeRule.waitForIdle()
-    }
-
-    private fun idle() {
-        repeat(4) {
-            shadowOf(Looper.getMainLooper()).idle()
-            composeRule.waitForIdle()
-        }
     }
 
     private fun ownPackage(): String =

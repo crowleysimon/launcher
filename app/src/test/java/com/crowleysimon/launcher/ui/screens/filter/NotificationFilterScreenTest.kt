@@ -3,37 +3,24 @@ package com.crowleysimon.launcher.ui.screens.filter
 import android.content.Context
 import android.content.Intent
 import androidx.annotation.StringRes
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.pressKey
 import androidx.test.core.app.ApplicationProvider
 import com.crowleysimon.launcher.R
 import com.crowleysimon.launcher.apps.AppEntry
 import com.crowleysimon.launcher.apps.AppKey
-import com.crowleysimon.launcher.apps.PackageIconLoader
 import com.crowleysimon.launcher.apps.InstalledAppsRepository
-import com.crowleysimon.launcher.settings.HintBarStyle
+import com.crowleysimon.launcher.apps.PackageIconLoader
 import com.crowleysimon.launcher.settings.SettingsStore
 import com.crowleysimon.launcher.testing.FakeAppLauncher
 import com.crowleysimon.launcher.testing.FakeNotificationAccess
+import com.crowleysimon.launcher.testing.FakePackageSource
 import com.crowleysimon.launcher.testing.IdentityIconSource
+import com.crowleysimon.launcher.testing.MainDispatcherRule
 import com.crowleysimon.launcher.testing.color
 import com.crowleysimon.launcher.testing.identityColors
 import com.crowleysimon.launcher.testing.identityEntry
-import com.crowleysimon.launcher.testing.FakePackageSource
-import com.crowleysimon.launcher.testing.MainDispatcherRule
+import com.crowleysimon.launcher.testing.robots.ScreenTestHarness
+import com.crowleysimon.launcher.testing.robots.notifications.NotificationFilterScreenRobot
 import com.crowleysimon.launcher.testing.testSettingsStore
-import com.crowleysimon.family.ui.components.LocalFamilyHintBarStyle
 import com.crowleysimon.launcher.ui.nav.Navigator
 import com.crowleysimon.launcher.ui.nav.Screen
 import kotlinx.coroutines.CoroutineScope
@@ -59,8 +46,9 @@ import org.robolectric.annotation.Config
 @Config(qualifiers = "w480dp-h960dp")
 class NotificationFilterScreenTest {
     @get:Rule val mainRule = MainDispatcherRule()
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val screen = ScreenTestHarness()
 
+    private val filter = NotificationFilterScreenRobot(screen)
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private val source = FakePackageSource()
     private val launcher = FakeAppLauncher()
@@ -103,28 +91,17 @@ class NotificationFilterScreenTest {
 
     private fun setContent(expectedApps: Int = 2) {
         navigator = Navigator().apply { push(Screen.NotificationFilter) }
-        compose.setContent {
-            MaterialTheme {
-                CompositionLocalProvider(LocalFamilyHintBarStyle provides HintBarStyle.DEFAULT.toFamily()) {
-                    NotificationFilterScreen(
-                        navigator = navigator,
-                        viewModel = viewModel,
-                    )
-                }
-            }
-        }
-        compose.waitUntil(TIMEOUT) { viewModel.state.value.apps.size == expectedApps }
-        compose.waitForIdle()
+        filter.show(navigator, viewModel, expectedApps)
     }
 
     @Test
     fun `the access row is first and explains a missing grant`() {
         setContent()
 
-        compose.onNodeWithText(str(R.string.title_notification_filter)).assertExists()
-        compose.onNodeWithText(str(R.string.filter_access_title)).assertExists()
-        compose.onNodeWithText(str(R.string.filter_access_needed)).assertExists()
-        compose.onNodeWithText(str(R.string.filter_access_body)).assertExists()
+        filter.assertTextExists(str(R.string.title_notification_filter))
+        filter.assertTextExists(str(R.string.filter_access_title))
+        filter.assertTextExists(str(R.string.filter_access_needed))
+        filter.assertTextExists(str(R.string.filter_access_body))
     }
 
     @Test
@@ -132,8 +109,8 @@ class NotificationFilterScreenTest {
         access.setGranted(true)
         setContent()
 
-        compose.onNodeWithText(str(R.string.filter_access_granted)).assertExists()
-        compose.onNodeWithText(str(R.string.filter_access_body)).assertDoesNotExist()
+        filter.assertTextExists(str(R.string.filter_access_granted))
+        filter.assertTextAbsent(str(R.string.filter_access_body))
     }
 
     @Test
@@ -150,12 +127,12 @@ class NotificationFilterScreenTest {
         }
         setContent(expectedApps = 3)
 
-        compose.onNodeWithText("2 filtered", substring = true).assertExists()
-        compose.onAllNodesWithText(str(R.string.filter_state_filtered)).assertCountEquals(2)
-        compose.onNode(hasText("Camera") and hasText(str(R.string.filter_state_filtered))).assertExists()
-        compose.onNode(hasText("Mail") and hasText(str(R.string.filter_state_filtered))).assertExists()
-        compose.onNode(hasText("Maps") and hasText(str(R.string.filter_state_filtered))).assertDoesNotExist()
-        compose.onAllNodesWithText("Allowed").assertCountEquals(0)
+        filter.assertTextExists("2 filtered", substring = true)
+        filter.assertTextCount(str(R.string.filter_state_filtered), expected = 2)
+        filter.assertTextCombinationExists("Camera", str(R.string.filter_state_filtered))
+        filter.assertTextCombinationExists("Mail", str(R.string.filter_state_filtered))
+        filter.assertTextCombinationAbsent("Maps", str(R.string.filter_state_filtered))
+        filter.assertTextCount("Allowed", expected = 0)
     }
 
     @Test
@@ -163,10 +140,10 @@ class NotificationFilterScreenTest {
         write { settings.filter(MAIL) }
         setContent()
 
-        compose.onNodeWithText("Camera").assertExists()
-        compose.onNodeWithText("Mail").assertExists()
-        compose.onAllNodesWithText(str(R.string.filter_state_filtered)).assertCountEquals(1)
-        compose.onAllNodesWithText("Allowed").assertCountEquals(0)
+        filter.assertTextExists("Camera")
+        filter.assertTextExists("Mail")
+        filter.assertTextCount(str(R.string.filter_state_filtered), expected = 1)
+        filter.assertTextCount("Allowed", expected = 0)
     }
 
     @Test
@@ -182,7 +159,7 @@ class NotificationFilterScreenTest {
         source.notifyChange()
         setContent(expectedApps = 3)
 
-        compose.waitUntil(TIMEOUT) {
+        filter.waitUntil(TIMEOUT) {
             entries.drop(1).all { it.stableId in iconSource.requests }
         }
         assertEquals(entries.drop(1).map { it.key }.toSet(), iconSource.requests.map { request ->
@@ -198,26 +175,27 @@ class NotificationFilterScreenTest {
             if (entry == shortcut) entry.copy(lastUpdateTime = 99) else entry
         }
         source.notifyChange()
-        compose.waitUntil(TIMEOUT) { iconSource.requests.count { it == shortcut.stableId } == 2 }
+        filter.waitUntil(TIMEOUT) { iconSource.requests.count { it == shortcut.stableId } == 2 }
 
         iconSource.put(shortcut, identityColors[1])
         source.entries = entries.map { entry ->
             if (entry == shortcut) entry.copy(lastUpdateTime = 100) else entry
         }
         source.notifyChange()
-        compose.waitUntil(TIMEOUT) { iconSource.requests.count { it == shortcut.stableId } == 3 }
+        filter.waitUntil(TIMEOUT) { iconSource.requests.count { it == shortcut.stableId } == 3 }
         val refreshed = viewModel.state.value.apps.single { it.entry.stableId == shortcut.stableId }.entry
         assertEquals(identityColors[1], viewModel.icon(refreshed)!!.color())
     }
+
     @Test
     fun `confirming a row toggles its stored filter state`() {
         setContent()
 
-        compose.onNodeWithText("Camera").performClick()
-        compose.waitUntil(TIMEOUT) { runBlocking { settings.filtered.first() } == setOf(CAMERA) }
+        filter.clickApp("Camera")
+        filter.waitUntil(TIMEOUT) { runBlocking { settings.filtered.first() } == setOf(CAMERA) }
 
-        compose.waitForIdle()
-        compose.onNodeWithText("Camera").assertExists()
+        filter.waitForIdle()
+        filter.assertTextExists("Camera")
         assertEquals(setOf(CAMERA), runBlocking { settings.filtered.first() })
     }
 
@@ -226,12 +204,12 @@ class NotificationFilterScreenTest {
         write { settings.filter(CAMERA) }
         setContent()
 
-        compose.onNodeWithText("Camera").performClick()
-        compose.waitUntil(TIMEOUT) { runBlocking { settings.filtered.first() }.isEmpty() }
-        compose.waitForIdle()
+        filter.clickApp("Camera")
+        filter.waitUntil(TIMEOUT) { runBlocking { settings.filtered.first() }.isEmpty() }
+        filter.waitForIdle()
 
-        compose.onAllNodesWithText(str(R.string.filter_state_filtered)).assertCountEquals(0)
-        compose.onNodeWithText("2 apps", substring = true).assertExists()
+        filter.assertTextCount(str(R.string.filter_state_filtered), expected = 0)
+        filter.assertTextExists("2 apps", substring = true)
     }
 
     @Test
@@ -239,8 +217,8 @@ class NotificationFilterScreenTest {
         setContent()
 
         // The access row itself is the tappable target; its OK hint is a label only.
-        compose.onNodeWithText(str(R.string.filter_access_title)).performClick()
-        compose.waitUntil(TIMEOUT) { launcher.launched.isNotEmpty() }
+        filter.clickAccessRow(str(R.string.filter_access_title))
+        filter.waitUntil(TIMEOUT) { launcher.launched.isNotEmpty() }
 
         assertEquals(
             FakeNotificationAccess.REQUEST_ACTION,
@@ -260,20 +238,20 @@ class NotificationFilterScreenTest {
         setContent(expectedApps = 4)
 
         // Rows are Access, Camera, Mail, Maps, Music: move to the last app.
-        repeat(4) { compose.onRoot().performKeyInput { pressKey(Key.DirectionDown) } }
-        compose.waitForIdle()
-        compose.onNodeWithText("Music").assertIsSelected()
+        repeat(4) { filter.pressDown() }
+        filter.waitForIdle()
+        filter.assertTextSelected("Music")
 
-        compose.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
-        compose.waitUntil(TIMEOUT) { runBlocking { settings.filtered.first() } == setOf(MUSIC) }
-        compose.waitForIdle()
+        filter.pressCenter()
+        filter.waitUntil(TIMEOUT) { runBlocking { settings.filtered.first() } == setOf(MUSIC) }
+        filter.waitForIdle()
 
         // Filtering re-sorts Music to the first app row. Focus must follow the
         // package instead of staying on the old index (now a different app).
-        compose.onNodeWithText("Music").assertIsSelected()
+        filter.assertTextSelected("Music")
 
-        compose.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
-        compose.waitUntil(TIMEOUT) { runBlocking { settings.filtered.first() }.isEmpty() }
+        filter.pressCenter()
+        filter.waitUntil(TIMEOUT) { runBlocking { settings.filtered.first() }.isEmpty() }
 
         assertEquals(emptySet<String>(), runBlocking { settings.filtered.first() })
     }

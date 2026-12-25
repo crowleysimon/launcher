@@ -2,14 +2,10 @@ package com.crowleysimon.launcher
 
 import android.content.Intent
 import android.view.KeyEvent
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
 import com.crowleysimon.launcher.apps.AppEntry
 import com.crowleysimon.launcher.testing.RealIconLoaderRule
 import com.crowleysimon.launcher.testing.TestDoubles
-import com.crowleysimon.launcher.testing.dispatchKey
+import com.crowleysimon.launcher.testing.robots.storage.IconPipelineFlowRobot
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -41,7 +37,7 @@ class IconPipelineFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 2)
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    val composeRule = IconPipelineFlowRobot()
 
     @Inject
     lateinit var settings: com.crowleysimon.launcher.settings.SettingsStore
@@ -61,7 +57,7 @@ class IconPipelineFlowTest {
             settings.assignSlot(0, CAMERA)
             settings.assignSlot(1, GHOST)
         }
-        composeRule.waitUntilExactlyOneExists(hasText("1. Camera"), 5_000)
+        composeRule.awaitText("1. Camera")
     }
 
     @After
@@ -78,28 +74,21 @@ class IconPipelineFlowTest {
         launchIntent = Intent().setClassName(packageName, "$packageName.Main"),
     )
 
-    private fun dispatch(keyCode: Int) {
-        composeRule.runOnUiThread { composeRule.activity.dispatchKey(keyCode) }
-        composeRule.waitForIdle()
-    }
-
     @Test
     fun `an installed app's icon is decoded and cached across a round trip`() {
         // The loader ran for the tiles, the decoded Camera has no monogram and
         // the icon-less Ghost keeps one.
         composeRule.waitUntil(5_000) { realIcons.lookupsByPackage[CAMERA] != null }
-        composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithText("C").fetchSemanticsNodes().isEmpty()
-        }
-        composeRule.onAllNodesWithText("C").assertCountEquals(0)
-        composeRule.waitUntilExactlyOneExists(hasText("G"), 5_000)
+        composeRule.awaitNoText("C")
+        composeRule.assertTextAbsent("C")
+        composeRule.awaitText("G")
 
         val cameraLookups = realIcons.lookupsByPackage.getValue(CAMERA)
 
-        dispatch(KeyEvent.KEYCODE_POUND)
-        composeRule.waitUntilExactlyOneExists(hasText("Type digits to search"), 5_000)
-        dispatch(KeyEvent.KEYCODE_BACK)
-        composeRule.waitUntilExactlyOneExists(hasText("1. Camera"), 5_000)
+        composeRule.press(KeyEvent.KEYCODE_POUND)
+        composeRule.awaitText("Type digits to search")
+        composeRule.press(KeyEvent.KEYCODE_BACK)
+        composeRule.awaitText("1. Camera")
         composeRule.waitForIdle()
 
         assertEquals(

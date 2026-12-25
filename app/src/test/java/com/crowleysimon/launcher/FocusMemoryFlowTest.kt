@@ -1,27 +1,17 @@
 package com.crowleysimon.launcher
 
-import android.content.Intent
 import android.view.KeyEvent
-import androidx.compose.ui.test.assertIsNotSelected
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isSelected
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import com.crowleysimon.launcher.apps.AppEntry
 import com.crowleysimon.launcher.notifications.FilteredNotification
 import com.crowleysimon.launcher.settings.SettingsStore
 import com.crowleysimon.launcher.testing.FakeNotificationAccess
 import com.crowleysimon.launcher.testing.TestDoubles
-import com.crowleysimon.launcher.testing.dispatchKey
-import com.crowleysimon.launcher.testing.onStore
+import com.crowleysimon.launcher.testing.robots.LauncherAppRobot
+import com.crowleysimon.launcher.testing.robots.homeactivity.HomeActivityRobot
+import com.crowleysimon.launcher.testing.robots.homeactivity.testApp
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
 import javax.inject.Inject
-import kotlinx.coroutines.flow.first
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -43,15 +33,16 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(application = HiltTestApplication::class, sdk = [34], qualifiers = "w270dp-h360dp")
 class FocusMemoryFlowTest {
-
     @get:Rule(order = 0)
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    val app = LauncherAppRobot()
 
     @Inject
     lateinit var settings: SettingsStore
+
+    private val launcher = HomeActivityRobot(app)
 
     init {
         TestDoubles.notificationAccess = FakeNotificationAccess(initialGranted = true)
@@ -60,12 +51,11 @@ class FocusMemoryFlowTest {
     @Before
     fun setUp() {
         hiltRule.inject()
-        TestDoubles.packageSource.entries = listOf(
-            app(CAMERA, "Camera"),
-            app(MAPS, "Maps"),
+        launcher.givenApps(
+            testApp(CAMERA, "Camera"),
+            testApp(MAPS, "Maps"),
         )
-        TestDoubles.packageSource.notifyChange()
-        composeRule.waitUntilExactlyOneExists(hasTestTag("tile-0"), 5_000)
+        launcher.home.awaitTile()
     }
 
     @After
@@ -73,108 +63,77 @@ class FocusMemoryFlowTest {
         TestDoubles.reset()
     }
 
-    private fun app(packageName: String, label: String) = AppEntry(
-        packageName = packageName,
-        activityName = "$packageName.Main",
-        label = label,
-        versionCode = 1L,
-        isSystem = false,
-        launchIntent = Intent().setClassName(packageName, "$packageName.Main"),
-    )
-
-    private val pump = { composeRule.waitForIdle() }
-
-    private fun dispatch(keyCode: Int) {
-        composeRule.runOnUiThread { composeRule.activity.dispatchKey(keyCode) }
-        composeRule.waitForIdle()
-    }
-
-    private fun openSettings() {
-        dispatch(KeyEvent.KEYCODE_STAR)
-        // The Settings header title is destination-unique and always visible
-        // regardless of which row focus memory restores.
-        composeRule.waitUntilExactlyOneExists(hasText("Settings"), 5_000)
-    }
-
     private fun openFilterFromSettings() {
-        openSettings()
+        launcher.settings.open()
         // Row 3 is Notification filter; the digit opens it without depending on
         // where the restored selection sits.
-        dispatch(KeyEvent.KEYCODE_3)
-        composeRule.waitUntilExactlyOneExists(hasText("Notification access"), 5_000)
+        launcher.press(KeyEvent.KEYCODE_3)
+        launcher.notificationFilter.awaitOpen()
     }
 
     @Test
     fun `the home grid restores its focused tile after a detour`() {
-        dispatch(KeyEvent.KEYCODE_DPAD_DOWN)
-        dispatch(KeyEvent.KEYCODE_DPAD_DOWN)
-        composeRule.onNodeWithTag("tile-6").assertIsSelected()
+        launcher.pressAll(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_DOWN)
+        launcher.home.assertTileSelected(6)
 
-        dispatch(KeyEvent.KEYCODE_POUND)
-        composeRule.waitUntilExactlyOneExists(hasText("Type digits to search"), 5_000)
-        dispatch(KeyEvent.KEYCODE_BACK)
-        composeRule.waitUntilExactlyOneExists(hasTestTag("tile-0"), 5_000)
+        launcher.allApps.open()
+        launcher.press(KeyEvent.KEYCODE_BACK)
+        launcher.home.awaitTile()
 
         // Home was pushed off the tree and came back: the saveable focus index,
         // not the initial one, owns the highlight.
-        composeRule.onNodeWithTag("tile-6").assertIsSelected()
+        launcher.home.assertTileSelected(6)
     }
 
     @Test
     fun `settings resets its focused row after being popped`() {
-        openSettings()
+        launcher.settings.open()
 
-        dispatch(KeyEvent.KEYCODE_DPAD_DOWN)
-        dispatch(KeyEvent.KEYCODE_DPAD_DOWN)
-        composeRule.onNodeWithText("3 Notification filter", substring = true).assertIsSelected()
+        launcher.pressAll(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_DOWN)
+        launcher.settings.assertRowSelected("3 Notification filter")
 
-        dispatch(KeyEvent.KEYCODE_BACK)
-        composeRule.waitUntilExactlyOneExists(hasTestTag("tile-0"), 5_000)
+        launcher.press(KeyEvent.KEYCODE_BACK)
+        launcher.home.awaitTile()
 
-        openSettings()
+        launcher.settings.open()
 
-        composeRule.onNodeWithText("1 Default home", substring = true).assertIsSelected()
+        launcher.settings.assertRowSelected("1 Default home")
     }
 
     @Test
     fun `app actions resets its focused row after being popped`() {
-        dispatch(KeyEvent.KEYCODE_POUND)
-        composeRule.waitUntilExactlyOneExists(hasText("Type digits to search"), 5_000)
-        dispatch(KeyEvent.KEYCODE_STAR)
-        composeRule.waitUntilExactlyOneExists(hasText("Assign to slot", substring = true), 5_000)
+        launcher.allApps.open()
+        launcher.press(KeyEvent.KEYCODE_STAR)
+        launcher.appActions.awaitOpen()
 
-        dispatch(KeyEvent.KEYCODE_DPAD_DOWN)
-        dispatch(KeyEvent.KEYCODE_DPAD_DOWN)
-        composeRule.onNodeWithText("3 Hide", substring = true).assertIsSelected()
+        launcher.pressAll(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_DOWN)
+        launcher.appActions.assertRowSelected("3 Hide")
 
-        dispatch(KeyEvent.KEYCODE_BACK)
-        composeRule.waitUntilExactlyOneExists(hasText("Type digits to search"), 5_000)
-        dispatch(KeyEvent.KEYCODE_STAR)
-        composeRule.waitUntilExactlyOneExists(hasText("Assign to slot", substring = true), 5_000)
+        launcher.press(KeyEvent.KEYCODE_BACK)
+        launcher.allApps.awaitSearchPrompt()
+        launcher.press(KeyEvent.KEYCODE_STAR)
+        launcher.appActions.awaitOpen()
 
-        composeRule.onNodeWithText("1 Assign to slot", substring = true).assertIsSelected()
+        launcher.appActions.assertRowSelected("1 Assign to slot")
     }
 
     @Test
     fun `hidden apps resets its focused row after being popped`() {
-        onStore(pump) {
-            settings.hide(CAMERA)
-            settings.hide(MAPS)
-        }
+        launcher.store.hide(settings, CAMERA, MAPS)
 
-        openSettings()
-        dispatch(KeyEvent.KEYCODE_2)
-        composeRule.waitUntilExactlyOneExists(hasText("Hidden apps"), 5_000)
+        launcher.settings.open()
+        launcher.press(KeyEvent.KEYCODE_2)
+        launcher.hiddenApps.awaitOpen()
 
-        dispatch(KeyEvent.KEYCODE_DPAD_DOWN)
-        composeRule.waitUntilExactlyOneExists(hasText("Maps") and isSelected(), 10_000)
+        launcher.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        launcher.hiddenApps.awaitSelectedApp("Maps")
 
-        dispatch(KeyEvent.KEYCODE_BACK)
-        composeRule.waitUntilExactlyOneExists(hasText("2 Hidden apps"), 5_000)
-        dispatch(KeyEvent.KEYCODE_2)
-        composeRule.waitUntilExactlyOneExists(hasText("Hidden apps"), 5_000)
+        launcher.press(KeyEvent.KEYCODE_BACK)
+        launcher.settings.awaitRow("2 Hidden apps")
+        launcher.press(KeyEvent.KEYCODE_2)
+        launcher.hiddenApps.awaitOpen()
 
-        composeRule.waitUntilExactlyOneExists(hasText("Camera") and isSelected(), 10_000)
+        launcher.hiddenApps.awaitSelectedApp("Camera")
     }
 
     @Test
@@ -182,16 +141,15 @@ class FocusMemoryFlowTest {
         openFilterFromSettings()
 
         // Access row, then Camera, then Maps.
-        dispatch(KeyEvent.KEYCODE_DPAD_DOWN)
-        dispatch(KeyEvent.KEYCODE_DPAD_DOWN)
-        composeRule.onNodeWithText("Maps").assertIsSelected()
+        launcher.pressAll(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_DOWN)
+        launcher.notificationFilter.assertRowSelected("Maps")
 
-        dispatch(KeyEvent.KEYCODE_BACK)
-        composeRule.waitUntilExactlyOneExists(hasText("3 Notification filter", substring = true), 5_000)
+        launcher.press(KeyEvent.KEYCODE_BACK)
+        launcher.settings.awaitRow("3 Notification filter", substring = true)
 
         openFilterFromSettings()
 
-        composeRule.onNodeWithText("Maps").assertIsNotSelected()
+        launcher.notificationFilter.assertRowNotSelected("Maps")
     }
 
     @Test
@@ -200,19 +158,19 @@ class FocusMemoryFlowTest {
             FilteredNotification("k1", CAMERA, "Ada", "Lunch?", 1L),
             FilteredNotification("k2", MAPS, "Bo", "Standup?", 2L),
         )
-        composeRule.waitUntilExactlyOneExists(hasText("Filtered (2)"), 5_000)
+        launcher.notificationLog.awaitBadge(2)
 
-        dispatch(KeyEvent.KEYCODE_0)
-        composeRule.waitUntilExactlyOneExists(hasText("Ada"), 5_000)
-        dispatch(KeyEvent.KEYCODE_DPAD_DOWN)
-        composeRule.onNodeWithText("Standup?").assertIsSelected()
+        launcher.press(KeyEvent.KEYCODE_0)
+        launcher.notificationLog.awaitSender("Ada")
+        launcher.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        launcher.notificationLog.assertBodySelected("Standup?")
 
-        dispatch(KeyEvent.KEYCODE_BACK)
-        composeRule.waitUntilExactlyOneExists(hasTestTag("tile-0"), 5_000)
-        dispatch(KeyEvent.KEYCODE_0)
-        composeRule.waitUntilExactlyOneExists(hasText("Ada"), 5_000)
+        launcher.press(KeyEvent.KEYCODE_BACK)
+        launcher.home.awaitTile()
+        launcher.press(KeyEvent.KEYCODE_0)
+        launcher.notificationLog.awaitSender("Ada")
 
-        composeRule.onNodeWithText("Lunch?").assertIsSelected()
+        launcher.notificationLog.assertBodySelected("Lunch?")
     }
 
     private companion object {

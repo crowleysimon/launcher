@@ -2,15 +2,11 @@ package com.crowleysimon.launcher
 
 import android.content.Intent
 import android.view.KeyEvent
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
 import com.crowleysimon.launcher.apps.AppEntry
 import com.crowleysimon.launcher.settings.SettingsStore
 import com.crowleysimon.launcher.testing.FakeNotificationAccess
 import com.crowleysimon.launcher.testing.TestDoubles
-import com.crowleysimon.launcher.testing.dispatchKey
+import com.crowleysimon.launcher.testing.robots.storage.SeedingRestartRobot
 import com.crowleysimon.launcher.testing.onStore
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
@@ -45,7 +41,7 @@ class SeedingRestartTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    val composeRule = SeedingRestartRobot()
 
     @Inject
     lateinit var settings: SettingsStore
@@ -55,11 +51,6 @@ class SeedingRestartTest {
     }
 
     private val pump = { composeRule.waitForIdle() }
-
-    private fun dispatch(keyCode: Int) {
-        composeRule.runOnUiThread { composeRule.activity.dispatchKey(keyCode) }
-        composeRule.waitForIdle()
-    }
 
     @Before
     fun setUp() {
@@ -96,15 +87,8 @@ class SeedingRestartTest {
      */
     private fun relaunch() {
         val second = Robolectric.buildActivity(MainActivity::class.java).setup()
-        settle()
+        composeRule.settleSecondActivity()
         second.destroy()
-    }
-
-    private fun settle() {
-        repeat(40) {
-            composeRule.waitForIdle()
-            Thread.sleep(25)
-        }
     }
 
     /**
@@ -113,7 +97,7 @@ class SeedingRestartTest {
      * for rather than read once — otherwise a relaunch could race it and reseed.
      */
     private fun awaitFirstLaunchSeeded() {
-        composeRule.waitUntilExactlyOneExists(hasText("1. Phone"), 5_000)
+        composeRule.awaitText("1. Phone")
         val deadline = System.currentTimeMillis() + 10_000
         while (System.currentTimeMillis() < deadline) {
             if (onStore(pump) { settings.seeded.first() }) return
@@ -132,15 +116,15 @@ class SeedingRestartTest {
     fun `a relaunch does not refill a slot the user cleared`() {
         awaitFirstLaunchSeeded()
         onStore(pump) { settings.clearSlot(0) }
-        composeRule.waitUntilExactlyOneExists(hasText("1. Assign"), 5_000)
+        composeRule.awaitText("1. Assign")
 
         relaunch()
 
         // Two candidates are still installed and eight slots are still free, so a
         // second seeding pass would put the Phone straight back.
         assertEquals("seeding must not run twice", null, slot(0))
-        composeRule.waitUntilExactlyOneExists(hasText("1. Assign"), 5_000)
-        composeRule.onAllNodesWithText("1. Phone").assertCountEquals(0)
+        composeRule.awaitText("1. Assign")
+        composeRule.assertTextAbsent("1. Phone")
     }
 
     @Test
@@ -148,12 +132,12 @@ class SeedingRestartTest {
         awaitFirstLaunchSeeded()
         onStore(pump) { settings.assignSlot(0, "com.android.contacts") }
         onStore(pump) { settings.assignSlot(1, "com.android.dialer") }
-        composeRule.waitUntilExactlyOneExists(hasText("1. Contacts"), 5_000)
+        composeRule.awaitText("1. Contacts")
 
         relaunch()
 
-        composeRule.waitUntilExactlyOneExists(hasText("1. Contacts"), 5_000)
-        composeRule.waitUntilExactlyOneExists(hasText("2. Phone"), 5_000)
+        composeRule.awaitText("1. Contacts")
+        composeRule.awaitText("2. Phone")
         // The candidate that lost its slot is not dragged into the next free one.
         assertEquals(null, slot(2))
     }
@@ -170,8 +154,8 @@ class SeedingRestartTest {
         relaunch()
 
         assertEquals("the grid must not gain a pin the user never chose", null, slot(3))
-        composeRule.onAllNodesWithText("4. Assign").assertCountEquals(1)
-        composeRule.onAllNodesWithText("4. Calculator").assertCountEquals(0)
+        composeRule.assertTextCount("4. Assign", 1)
+        composeRule.assertTextAbsent("4. Calculator")
     }
 
     @Test
@@ -181,9 +165,9 @@ class SeedingRestartTest {
 
         relaunch()
 
-        dispatch(KeyEvent.KEYCODE_POUND)
-        composeRule.waitUntilExactlyOneExists(hasText("Type digits to search"), 5_000)
-        composeRule.onAllNodesWithText("Contacts").assertCountEquals(0)
+        composeRule.press(KeyEvent.KEYCODE_POUND)
+        composeRule.awaitText("Type digits to search")
+        composeRule.assertTextAbsent("Contacts")
         assertEquals(setOf("com.android.contacts"), onStore(pump) { settings.hidden.first() })
     }
 
@@ -194,13 +178,13 @@ class SeedingRestartTest {
 
         relaunch()
 
-        dispatch(KeyEvent.KEYCODE_STAR)
-        composeRule.waitUntilExactlyOneExists(hasText("Launcher settings", substring = true), 5_000)
-        dispatch(KeyEvent.KEYCODE_DPAD_DOWN)
-        dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
-        composeRule.waitUntilExactlyOneExists(hasText("Settings"), 5_000)
+        composeRule.press(KeyEvent.KEYCODE_STAR)
+        composeRule.awaitText("Launcher settings", substring = true)
+        composeRule.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        composeRule.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        composeRule.awaitText("Settings")
         // The filter row's live value: one filtered app, still set after restart.
-        composeRule.waitUntilExactlyOneExists(hasText("1 app"), 5_000)
+        composeRule.awaitText("1 app")
         assertEquals(setOf("com.android.dialer"), onStore(pump) { settings.filtered.first() })
     }
 
@@ -211,9 +195,9 @@ class SeedingRestartTest {
 
         relaunch()
 
-        dispatch(KeyEvent.KEYCODE_POUND)
-        composeRule.waitUntilExactlyOneExists(hasText("Type digits to search"), 5_000)
-        composeRule.waitUntilExactlyOneExists(hasText("People"), 5_000)
-        composeRule.onAllNodesWithText("Contacts").assertCountEquals(0)
+        composeRule.press(KeyEvent.KEYCODE_POUND)
+        composeRule.awaitText("Type digits to search")
+        composeRule.awaitText("People")
+        composeRule.assertTextAbsent("Contacts")
     }
 }

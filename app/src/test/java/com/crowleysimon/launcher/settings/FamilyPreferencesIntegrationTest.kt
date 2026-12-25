@@ -6,18 +6,8 @@ import android.content.Context
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.pressKey
-import androidx.compose.ui.input.key.Key
 import androidx.test.core.app.ApplicationProvider
 import com.crowleysimon.family.ui.components.FamilyHintBarStyle
-import com.crowleysimon.family.ui.components.LocalFamilyHintBarStyle
 import com.crowleysimon.family.ui.prefs.FamilyPreferences
 import com.crowleysimon.family.ui.prefs.FamilyPreferencesContract
 import com.crowleysimon.family.ui.prefs.FamilyThemeMode
@@ -26,8 +16,8 @@ import com.crowleysimon.launcher.testing.FakeFamilyPreferencesSource
 import com.crowleysimon.launcher.testing.FakeHomeRole
 import com.crowleysimon.launcher.testing.FakeNotificationAccess
 import com.crowleysimon.launcher.testing.MainDispatcherRule
+import com.crowleysimon.launcher.testing.robots.settings.SettingsContentRobot
 import com.crowleysimon.launcher.testing.testSettingsStore
-import com.crowleysimon.launcher.ui.screens.settings.SettingsContent
 import com.crowleysimon.launcher.ui.screens.settings.SettingsUiState
 import com.crowleysimon.launcher.ui.screens.settings.SettingsViewModel
 import kotlinx.coroutines.CoroutineScope
@@ -59,7 +49,7 @@ class FamilyPreferencesIntegrationTest {
     private val mainDispatcher = UnconfinedTestDispatcher(scheduler)
 
     @get:Rule val mainRule = MainDispatcherRule(mainDispatcher)
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val content = SettingsContentRobot()
 
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private val scope = CoroutineScope(UnconfinedTestDispatcher() + SupervisorJob())
@@ -162,34 +152,21 @@ class FamilyPreferencesIntegrationTest {
     @Test
     fun `SettingsContent shows family label and Follow family reset hint when overridden`() {
         var resetCalled = false
-        compose.setContent {
-            MaterialTheme {
-                CompositionLocalProvider(LocalFamilyHintBarStyle provides FamilyHintBarStyle.DEFAULT) {
-                    SettingsContent(
-                        state = SettingsUiState(
-                            hintBarStyle = HintBarStyle.COMPACT,
-                            hintBarFollowsFamily = false,
-                            canResetHintBarToFamily = true,
-                        ),
-                        onActivate = {},
-                        onCycleStyle = {},
-                        onCycleDim = {},
-                        onClose = {},
-                        onResetStyle = { resetCalled = true },
-                    )
-                }
-            }
-        }
+        content.renderFamilyOverride(
+            state = SettingsUiState(
+                hintBarStyle = HintBarStyle.COMPACT,
+                hintBarFollowsFamily = false,
+                canResetHintBarToFamily = true,
+            ),
+            onResetStyle = { resetCalled = true },
+        )
 
         // Move focus to row 5 ("Hint bar").
-        repeat(4) {
-            compose.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
-        }
-        compose.waitForIdle()
+        content.focusHintBarRow()
 
-        compose.onNodeWithText("Follow family").assertExists()
-        compose.onNodeWithText("Follow family").performClick()
-        compose.runOnIdle { assertTrue(resetCalled) }
+        content.assertFollowFamilyHintShown()
+        content.clickFollowFamilyHint()
+        content.runOnIdle { assertTrue(resetCalled) }
     }
 
     @Test
@@ -199,35 +176,22 @@ class FamilyPreferencesIntegrationTest {
             push(com.crowleysimon.launcher.ui.nav.Screen.Settings)
         }
         val controller = com.crowleysimon.launcher.ui.nav.AppController(nav)
-        compose.setContent {
-            MaterialTheme {
-                CompositionLocalProvider(LocalFamilyHintBarStyle provides FamilyHintBarStyle.DEFAULT) {
-                    SettingsContent(
-                        state = SettingsUiState(
-                            hintBarStyle = HintBarStyle.COMPACT,
-                            hintBarFollowsFamily = false,
-                            canResetHintBarToFamily = true,
-                        ),
-                        onActivate = {},
-                        onCycleStyle = {},
-                        onCycleDim = {},
-                        onClose = {},
-                        onResetStyle = { resetCalled = true },
-                        controller = controller,
-                    )
-                }
-            }
-        }
+        content.renderFamilyOverride(
+            state = SettingsUiState(
+                hintBarStyle = HintBarStyle.COMPACT,
+                hintBarFollowsFamily = false,
+                canResetHintBarToFamily = true,
+            ),
+            onResetStyle = { resetCalled = true },
+            controller = controller,
+        )
 
         // On row 0, Star is not consumed.
         assertFalse(controller.handleKey(com.crowleysimon.launcher.ui.nav.HardwareKey.Star))
         assertFalse(resetCalled)
 
         // Move focus to row 4 ("Hint bar"), then dispatch hardware Star.
-        repeat(4) {
-            compose.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
-        }
-        compose.waitForIdle()
+        content.focusHintBarRow()
         assertTrue(controller.handleKey(com.crowleysimon.launcher.ui.nav.HardwareKey.Star))
         assertTrue(resetCalled)
     }

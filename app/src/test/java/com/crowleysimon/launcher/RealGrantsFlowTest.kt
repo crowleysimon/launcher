@@ -9,12 +9,6 @@ import android.content.pm.ActivityInfo
 import android.content.pm.ResolveInfo
 import android.provider.Settings
 import android.view.KeyEvent
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ApplicationProvider
 import com.crowleysimon.launcher.apps.AppEntry
 import com.crowleysimon.launcher.notifications.FilteredNotificationListenerService
@@ -22,7 +16,8 @@ import com.crowleysimon.launcher.testing.RealAppLauncherRule
 import com.crowleysimon.launcher.testing.RealHomeRoleRule
 import com.crowleysimon.launcher.testing.RealNotificationAccessRule
 import com.crowleysimon.launcher.testing.TestDoubles
-import com.crowleysimon.launcher.testing.dispatchKey
+import com.crowleysimon.launcher.testing.robots.LauncherAppRobot
+import com.crowleysimon.launcher.testing.robots.role.RealGrantsRobot
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -64,14 +59,16 @@ class RealGrantsFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 4)
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    val composeRule = LauncherAppRobot()
+
+    private val grants = RealGrantsRobot(composeRule)
 
     @Before
     fun setUp() {
         hiltRule.inject()
         TestDoubles.packageSource.entries = listOf(app("com.example.camera", "Camera"))
         TestDoubles.packageSource.notifyChange()
-        composeRule.waitUntilExactlyOneExists(hasTestTag("tile-0"), 5_000)
+        grants.awaitGrid()
     }
 
     @After
@@ -88,11 +85,6 @@ class RealGrantsFlowTest {
         launchIntent = Intent().setClassName(packageName, "$packageName.Main"),
     )
 
-    private fun dispatch(keyCode: Int) {
-        composeRule.runOnUiThread { composeRule.activity.dispatchKey(keyCode) }
-        composeRule.waitForIdle()
-    }
-
     private fun application() = ApplicationProvider.getApplicationContext<Application>()
 
     private fun listenerComponent(): ComponentName =
@@ -103,20 +95,6 @@ class RealGrantsFlowTest {
 
     private fun roleManager(): RoleManager =
         application().getSystemService(RoleManager::class.java)
-
-    /** Moves the real activity through a background/resume cycle. */
-    private fun resume() {
-        composeRule.runOnUiThread {
-            composeRule.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
-            composeRule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
-        }
-        composeRule.waitForIdle()
-    }
-
-    private fun awaitStartedIntent(): Intent {
-        composeRule.waitUntil(5_000) { shadowOf(application()).peekNextStartedActivity() != null }
-        return shadowOf(application()).nextStartedActivity
-    }
 
     private fun addResolver(intent: Intent) {
         val info = ResolveInfo().apply {
@@ -134,18 +112,18 @@ class RealGrantsFlowTest {
         // has one; register it so the first branch is the one under test.
         addResolver(Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS))
 
-        dispatch(KeyEvent.KEYCODE_STAR)
-        composeRule.waitUntilExactlyOneExists(hasText("Default home", substring = true), 5_000)
+        grants.dispatch(KeyEvent.KEYCODE_STAR)
+        grants.awaitDefaultHomeSettings()
         // Rows: 0 default home, 1 hidden, 2 notification filter.
-        dispatch(KeyEvent.KEYCODE_DPAD_DOWN)
-        dispatch(KeyEvent.KEYCODE_DPAD_DOWN)
-        dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
-        composeRule.waitUntilExactlyOneExists(hasText("Notification access"), 5_000)
+        grants.dispatch(KeyEvent.KEYCODE_DPAD_DOWN)
+        grants.dispatch(KeyEvent.KEYCODE_DPAD_DOWN)
+        grants.dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
+        grants.awaitNotificationAccess()
 
         // The access row is the first row and owns the initial selection.
-        dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
+        grants.dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
 
-        val started = awaitStartedIntent()
+        val started = grants.awaitStartedIntent()
         assertEquals(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS, started.action)
         assertEquals(
             listenerComponent().flattenToString(),
@@ -157,15 +135,12 @@ class RealGrantsFlowTest {
     fun `the log Grant hint opens the real notification-access screen`() {
         addResolver(Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS))
 
-        dispatch(KeyEvent.KEYCODE_0)
-        composeRule.waitUntilExactlyOneExists(
-            hasText("Grant notification access", substring = true),
-            5_000,
-        )
+        grants.dispatch(KeyEvent.KEYCODE_0)
+        grants.awaitText("Grant notification access", substring = true)
 
-        composeRule.onNodeWithText("Grant").performClick()
+        grants.clickGrant()
 
-        val started = awaitStartedIntent()
+        val started = grants.awaitStartedIntent()
         assertEquals(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS, started.action)
         assertEquals(
             listenerComponent().flattenToString(),
@@ -175,28 +150,28 @@ class RealGrantsFlowTest {
 
     @Test
     fun `a notification-access grant made while backgrounded is re-read on resume`() {
-        dispatch(KeyEvent.KEYCODE_STAR)
+        grants.dispatch(KeyEvent.KEYCODE_STAR)
         // The real NotificationManager read: no grant yet, so the row says so.
-        composeRule.waitUntilExactlyOneExists(hasText("Access needed"), 5_000)
+        grants.awaitText("Access needed")
 
         shadowOf(notificationManager())
             .setNotificationListenerAccessGranted(listenerComponent(), true)
-        resume()
+        grants.resumeFromBackground()
 
         // Granted and nothing filtered: the same row flips to "Off", and only
         // the real on-resume refresh could have produced it.
-        composeRule.waitUntilExactlyOneExists(hasText("Off"), 5_000)
+        grants.awaitText("Off")
     }
 
     @Test
     fun `a home-role change made while backgrounded is re-read on resume`() {
-        dispatch(KeyEvent.KEYCODE_STAR)
+        grants.dispatch(KeyEvent.KEYCODE_STAR)
         // The real RoleManager read: the rule held the role, so row 1 says Yes.
-        composeRule.waitUntilExactlyOneExists(hasText("Yes"), 5_000)
+        grants.awaitText("Yes")
 
         shadowOf(roleManager()).removeHeldRole(RoleManager.ROLE_HOME)
-        resume()
+        grants.resumeFromBackground()
 
-        composeRule.waitUntilExactlyOneExists(hasText("Not set"), 5_000)
+        grants.awaitText("Not set")
     }
 }

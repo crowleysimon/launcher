@@ -1,21 +1,11 @@
 package com.crowleysimon.launcher
 
-import android.content.Intent
 import android.view.KeyEvent
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.isSelected
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.lifecycle.Lifecycle
-import com.crowleysimon.launcher.apps.AppEntry
 import com.crowleysimon.launcher.apps.InstalledAppsRepository
 import com.crowleysimon.launcher.testing.TestDoubles
-import com.crowleysimon.launcher.testing.dispatchKey
+import com.crowleysimon.launcher.testing.robots.LauncherAppRobot
+import com.crowleysimon.launcher.testing.robots.homeactivity.HomeActivityRobot
+import com.crowleysimon.launcher.testing.robots.homeactivity.testApp
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -43,20 +33,21 @@ class HomeFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    val app = LauncherAppRobot()
 
     @Inject
     lateinit var repository: InstalledAppsRepository
 
+    private val launcher = HomeActivityRobot(app)
+
     @Before
     fun setUp() {
         hiltRule.inject()
-        TestDoubles.packageSource.entries = listOf(
-            app("com.example.launcher", "Launcher"),
-            app("com.example.camera", "Camera"),
+        launcher.givenApps(
+            testApp("com.example.launcher", "Launcher"),
+            testApp("com.example.camera", "Camera"),
         )
-        TestDoubles.packageSource.notifyChange()
-        composeRule.waitForIdle()
+        launcher.waitForIdle()
     }
 
     @After
@@ -64,49 +55,29 @@ class HomeFlowTest {
         TestDoubles.reset()
     }
 
-    private fun app(packageName: String, label: String) = AppEntry(
-        packageName = packageName,
-        activityName = "$packageName.Main",
-        label = label,
-        versionCode = 1L,
-        isSystem = false,
-        launchIntent = Intent().setClassName(packageName, "$packageName.Main"),
-    )
-
-    private fun dispatch(keyCode: Int) {
-        composeRule.runOnUiThread { composeRule.activity.dispatchKey(keyCode) }
-        composeRule.waitForIdle()
-    }
-
     @Test
     fun `pound opens the all-apps list`() {
-        dispatch(KeyEvent.KEYCODE_POUND)
-
-        composeRule.waitUntilExactlyOneExists(hasText("Type digits to search"), 5_000)
+        launcher.allApps.open()
     }
 
     @Test
     fun `typing digits filters the list`() {
-        dispatch(KeyEvent.KEYCODE_POUND)
-        composeRule.waitUntilExactlyOneExists(hasText("Type digits to search"), 5_000)
+        launcher.allApps.open()
+        launcher.typeDigits("52")
 
-        dispatch(KeyEvent.KEYCODE_5)
-        dispatch(KeyEvent.KEYCODE_2)
-
-        composeRule.waitUntilExactlyOneExists(hasText("Launcher"), 5_000)
-        composeRule.onAllNodesWithText("Camera").assertCountEquals(0)
+        launcher.allApps.awaitApp("Launcher")
+        launcher.allApps.assertAppAbsent("Camera")
     }
 
     @Test
     fun `OK launches the focused app`() {
-        dispatch(KeyEvent.KEYCODE_POUND)
-        dispatch(KeyEvent.KEYCODE_5)
-        dispatch(KeyEvent.KEYCODE_2)
-        composeRule.waitUntilExactlyOneExists(hasText("Launcher"), 5_000)
+        launcher.press(KeyEvent.KEYCODE_POUND)
+        launcher.typeDigits("52")
+        launcher.allApps.awaitApp("Launcher")
 
-        dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
+        launcher.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
-        composeRule.waitUntil(5_000) { TestDoubles.appLauncher.launched.isNotEmpty() }
+        launcher.waitUntil(5_000) { TestDoubles.appLauncher.launched.isNotEmpty() }
         assertEquals(
             "com.example.launcher",
             TestDoubles.appLauncher.launched.first().component?.packageName,
@@ -115,174 +86,144 @@ class HomeFlowTest {
 
     @Test
     fun `back erases one digit then returns home`() {
-        dispatch(KeyEvent.KEYCODE_POUND)
-        dispatch(KeyEvent.KEYCODE_5)
+        launcher.press(KeyEvent.KEYCODE_POUND)
+        launcher.press(KeyEvent.KEYCODE_5)
 
-        dispatch(KeyEvent.KEYCODE_BACK)
-        composeRule.waitUntilExactlyOneExists(hasText("Type digits to search"), 5_000)
+        launcher.press(KeyEvent.KEYCODE_BACK)
+        launcher.allApps.awaitSearchPrompt()
 
-        dispatch(KeyEvent.KEYCODE_BACK)
-        composeRule.waitUntilExactlyOneExists(hasText("All apps"), 5_000)
-        composeRule.waitUntilExactlyOneExists(hasTestTag("tile-0"), 5_000)
+        launcher.press(KeyEvent.KEYCODE_BACK)
+        launcher.home.awaitAllAppsHint()
+        launcher.home.awaitTile()
     }
 
     @Test
     fun `the home key resets navigation`() {
-        dispatch(KeyEvent.KEYCODE_POUND)
-        composeRule.waitUntilExactlyOneExists(hasText("Type digits to search"), 5_000)
+        launcher.allApps.open()
 
-        composeRule.runOnUiThread {
-            composeRule.activity.onNewIntent(
-                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
-            )
-        }
-        composeRule.waitForIdle()
+        launcher.sendHomeIntent()
 
-        composeRule.waitUntilExactlyOneExists(hasTestTag("tile-0"), 5_000)
-        composeRule.onAllNodesWithText("Type digits to search").assertCountEquals(0)
+        launcher.home.awaitTile()
+        launcher.allApps.assertSearchPromptAbsent()
     }
 
     @Test
     fun `an empty slot opens the assign flow and pins the chosen app`() {
-        composeRule.waitUntilExactlyOneExists(hasTestTag("tile-0"), 5_000)
+        launcher.home.awaitTile()
 
-        dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
-        composeRule.waitUntilExactlyOneExists(hasText("Slot 1 · Choose an app"), 5_000)
+        launcher.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        launcher.slotPicker.awaitSlot(1)
 
-        dispatch(KeyEvent.KEYCODE_5)
-        dispatch(KeyEvent.KEYCODE_2)
-        composeRule.waitUntilExactlyOneExists(hasText("Launcher"), 5_000)
+        launcher.typeDigits("52")
+        launcher.allApps.awaitApp("Launcher")
 
-        dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
-        composeRule.waitUntilExactlyOneExists(hasText("1. Launcher"), 5_000)
-        composeRule.waitUntilExactlyOneExists(hasTestTag("tile-0"), 5_000)
+        launcher.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        launcher.home.awaitPinned(1, "Launcher")
+        launcher.home.awaitTile()
     }
 
     @Test
     fun `a package removed while backgrounded reconciles when the launcher resumes`() {
-        composeRule.waitUntilExactlyOneExists(hasTestTag("tile-0"), 5_000)
+        launcher.home.awaitTile()
 
         // Pin Camera to slot 1 through the real assign flow.
-        dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
-        composeRule.waitUntilExactlyOneExists(hasText("Slot 1 · Choose an app"), 5_000)
-        dispatch(KeyEvent.KEYCODE_2)
-        dispatch(KeyEvent.KEYCODE_2)
-        composeRule.waitUntilExactlyOneExists(hasText("Camera"), 5_000)
-        dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
-        composeRule.waitUntilExactlyOneExists(hasText("1. Camera"), 5_000)
+        launcher.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        launcher.slotPicker.awaitSlot(1)
+        launcher.typeDigits("22")
+        launcher.allApps.awaitApp("Camera")
+        launcher.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        launcher.home.awaitPinned(1, "Camera")
 
         // This ROM skips package broadcasts for a backgrounded launcher, so the
         // catalogue hears nothing; resuming must re-query PackageManager.
         TestDoubles.packageSource.entries = TestDoubles.packageSource.entries
             .filterNot { it.packageName == "com.example.camera" }
 
-        composeRule.runOnUiThread {
-            composeRule.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
-            composeRule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
-        }
-        composeRule.waitForIdle()
+        launcher.backgroundAndResume()
 
-        composeRule.waitUntilExactlyOneExists(hasText("1. Assign"), 5_000)
+        launcher.home.awaitUnassigned()
 
-        dispatch(KeyEvent.KEYCODE_POUND)
-        composeRule.waitUntilExactlyOneExists(hasText("Type digits to search"), 5_000)
-        composeRule.onAllNodesWithText("Camera").assertCountEquals(0)
+        launcher.allApps.open()
+        launcher.allApps.assertAppAbsent("Camera")
     }
 
     @Test
     fun `star on the all-apps list offers the per-app actions`() {
-        dispatch(KeyEvent.KEYCODE_POUND)
-        composeRule.waitUntilExactlyOneExists(hasText("Type digits to search"), 5_000)
+        launcher.allApps.open()
 
-        dispatch(KeyEvent.KEYCODE_STAR)
+        launcher.press(KeyEvent.KEYCODE_STAR)
 
-        composeRule.waitUntilExactlyOneExists(
-            hasText("Assign to slot", substring = true),
-            5_000,
-        )
+        launcher.appActions.awaitOpen()
     }
 
     @Test
     fun `star on home opens settings`() {
-        dispatch(KeyEvent.KEYCODE_STAR)
-
-        composeRule.waitUntilExactlyOneExists(
-            hasText("Default home", substring = true),
-            5_000,
-        )
+        launcher.settings.openToDefaultHome()
     }
 
     @Test
     fun `the dim scrim covers home and not other screens`() {
         // The test starts on Home, so an opening wait for the scrim would be
         // decorative; the assertion is the scrim's absence after the push.
-        dispatch(KeyEvent.KEYCODE_STAR)
-        composeRule.waitUntilExactlyOneExists(hasText("Default home", substring = true), 5_000)
+        launcher.settings.openToDefaultHome()
 
-        composeRule.onNodeWithTag("home-scrim").assertDoesNotExist()
+        launcher.home.assertScrimAbsent()
     }
 
     @Test
     fun `turning the hint bar off hides it`() {
-        dispatch(KeyEvent.KEYCODE_STAR)
-        composeRule.waitUntilExactlyOneExists(hasText("Default home", substring = true), 5_000)
+        launcher.settings.openToDefaultHome()
 
         // Rows: 0 default home, 1 hidden, 2 notification filter, 3 notification
         // log, 4 hint bar. Four Downs select the Hint bar row (its row label is
         // "5 Hint bar"); the list scrolls it into view.
-        dispatch(KeyEvent.KEYCODE_DPAD_DOWN)
-        dispatch(KeyEvent.KEYCODE_DPAD_DOWN)
-        dispatch(KeyEvent.KEYCODE_DPAD_DOWN)
-        dispatch(KeyEvent.KEYCODE_DPAD_DOWN)
-        dispatch(KeyEvent.KEYCODE_DPAD_RIGHT)
-        dispatch(KeyEvent.KEYCODE_DPAD_RIGHT)
+        launcher.pressAll(
+            KeyEvent.KEYCODE_DPAD_DOWN,
+            KeyEvent.KEYCODE_DPAD_DOWN,
+            KeyEvent.KEYCODE_DPAD_DOWN,
+            KeyEvent.KEYCODE_DPAD_DOWN,
+            KeyEvent.KEYCODE_DPAD_RIGHT,
+            KeyEvent.KEYCODE_DPAD_RIGHT,
+        )
 
-        composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithText("Change").fetchSemanticsNodes().isEmpty()
-        }
+        launcher.settings.awaitNoChangeActions()
     }
 
     @Test
     fun `a search survives opening app actions`() {
-        dispatch(KeyEvent.KEYCODE_POUND)
-        dispatch(KeyEvent.KEYCODE_5)
-        dispatch(KeyEvent.KEYCODE_2)
-        composeRule.waitUntilExactlyOneExists(hasText("52"), 5_000)
+        launcher.press(KeyEvent.KEYCODE_POUND)
+        launcher.typeDigits("52")
+        launcher.allApps.awaitQuery("52")
 
-        dispatch(KeyEvent.KEYCODE_STAR)
-        composeRule.waitUntilExactlyOneExists(hasText("Assign to slot", substring = true), 5_000)
+        launcher.press(KeyEvent.KEYCODE_STAR)
+        launcher.appActions.awaitOpen()
 
-        dispatch(KeyEvent.KEYCODE_BACK)
-        composeRule.waitUntilExactlyOneExists(hasText("52"), 5_000)
+        launcher.press(KeyEvent.KEYCODE_BACK)
+        launcher.allApps.awaitQuery("52")
     }
 
     @Test
     fun `the selected row survives opening app actions`() {
-        dispatch(KeyEvent.KEYCODE_POUND)
-        composeRule.waitUntilExactlyOneExists(hasText("Type digits to search"), 5_000)
+        launcher.allApps.open()
 
         // Rows sort Camera, Launcher; Down selects Launcher.
-        dispatch(KeyEvent.KEYCODE_DPAD_DOWN)
+        launcher.press(KeyEvent.KEYCODE_DPAD_DOWN)
 
-        dispatch(KeyEvent.KEYCODE_STAR)
-        composeRule.waitUntilExactlyOneExists(hasText("Assign to slot", substring = true), 5_000)
+        launcher.press(KeyEvent.KEYCODE_STAR)
+        launcher.appActions.awaitOpen()
 
-        dispatch(KeyEvent.KEYCODE_BACK)
-        composeRule.waitUntilExactlyOneExists(hasText("Type digits to search"), 5_000)
-        composeRule.waitUntil(5_000) {
-            composeRule.onAllNodes(hasText("Launcher") and isSelected())
-                .fetchSemanticsNodes().isNotEmpty()
-        }
+        launcher.press(KeyEvent.KEYCODE_BACK)
+        launcher.allApps.awaitSearchPrompt()
+        launcher.allApps.awaitSelectedRow("Launcher")
     }
 
     @Test
     fun `a failed catalogue query keeps the last good list`() {
-        dispatch(KeyEvent.KEYCODE_POUND)
-        composeRule.waitUntilExactlyOneExists(hasText("Type digits to search"), 5_000)
-        composeRule.waitUntilExactlyOneExists(hasText("Camera"), 5_000)
+        launcher.allApps.open()
+        launcher.allApps.awaitApp("Camera")
 
         TestDoubles.packageSource.entries =
-            TestDoubles.packageSource.entries + app("com.example.maps", "Maps")
+            TestDoubles.packageSource.entries + testApp("com.example.maps", "Maps")
         TestDoubles.packageSource.failNextQuery = true
         TestDoubles.packageSource.notifyChange()
 
@@ -290,27 +231,24 @@ class HomeFlowTest {
         // screen survive it. The flag flips before the flow propagates through
         // the stateIn hops, so settle briefly before the negative assertion
         // (which can only false-pass, guidelines §13).
-        composeRule.waitUntil(5_000) { repository.failed.value }
-        repeat(10) {
-            composeRule.waitForIdle()
-            Thread.sleep(25)
-        }
+        launcher.waitUntil(5_000) { repository.failed.value }
+        launcher.settleForNegativeAssertion()
         assertTrue(
             "the last good list must survive a failed query",
             repository.entries.value.any { it.packageName == "com.example.camera" },
         )
-        composeRule.onAllNodesWithText("Camera").assertCountEquals(1)
+        launcher.allApps.assertSingleApp("Camera")
 
         // Positive control: the very next successful refresh updates the list,
         // so the refresh path really ran while the failure was contained.
         TestDoubles.packageSource.notifyChange()
-        composeRule.waitUntilExactlyOneExists(hasText("Maps"), 5_000)
+        launcher.allApps.awaitApp("Maps")
     }
 
     @Test
     fun `the hint bar all-apps action is tappable`() {
-        composeRule.onNodeWithText("All apps").performClick()
+        launcher.home.clickHint("All apps")
 
-        composeRule.waitUntilExactlyOneExists(hasText("Type digits to search"), 5_000)
+        launcher.allApps.awaitSearchPrompt()
     }
 }

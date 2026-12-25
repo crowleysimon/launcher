@@ -2,21 +2,14 @@ package com.crowleysimon.launcher
 
 import android.content.Intent
 import android.view.KeyEvent
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import com.crowleysimon.launcher.apps.AppEntry
 import com.crowleysimon.launcher.notifications.FilteredNotification
 import com.crowleysimon.launcher.settings.SettingsStore
 import com.crowleysimon.launcher.testing.FakeNotificationAccess
 import com.crowleysimon.launcher.testing.TestDoubles
-import com.crowleysimon.launcher.testing.dispatchKey
 import com.crowleysimon.launcher.testing.onStore
+import com.crowleysimon.launcher.testing.robots.LauncherAppRobot
+import com.crowleysimon.launcher.testing.robots.notifications.LauncherNotificationRobot
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -39,7 +32,9 @@ class NotificationFilterFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    val launcherApp = LauncherAppRobot()
+
+    private val notifications = LauncherNotificationRobot(launcherApp)
 
     @Inject
     lateinit var settings: SettingsStore
@@ -53,7 +48,7 @@ class NotificationFilterFlowTest {
         hiltRule.inject()
         TestDoubles.packageSource.entries = listOf(app("com.a.chat", "Chat"))
         TestDoubles.packageSource.notifyChange()
-        composeRule.waitForIdle()
+        notifications.waitForIdle()
     }
 
     @After
@@ -70,27 +65,22 @@ class NotificationFilterFlowTest {
         launchIntent = Intent().setClassName(packageName, "$packageName.Main"),
     )
 
-    private fun dispatch(keyCode: Int) {
-        composeRule.runOnUiThread { composeRule.activity.dispatchKey(keyCode) }
-        composeRule.waitForIdle()
-    }
-
     @Test
     fun `settings shows the filter value and the filter screen toggles an app`() {
         access.setGranted(true)
-        dispatch(KeyEvent.KEYCODE_STAR)
-        composeRule.waitUntilExactlyOneExists(hasText("Notification filter", substring = true), 5_000)
-        composeRule.waitUntilExactlyOneExists(hasText("Off"), 5_000)
+        notifications.pressHardwareKey(KeyEvent.KEYCODE_STAR)
+        notifications.awaitText("Notification filter", substring = true)
+        notifications.awaitText("Off")
 
-        openFilterScreen()
-        composeRule.waitUntilExactlyOneExists(hasText("Granted"), 5_000)
+        notifications.openFilterScreenFromSettings()
+        notifications.awaitText("Granted")
 
-        dispatch(KeyEvent.KEYCODE_DPAD_DOWN)
-        dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
-        composeRule.waitUntilExactlyOneExists(hasText("Filtered"), 5_000)
+        notifications.pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN)
+        notifications.pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        notifications.awaitText("Filtered")
 
-        dispatch(KeyEvent.KEYCODE_BACK)
-        composeRule.waitUntilExactlyOneExists(hasText("1 app"), 5_000)
+        notifications.pressHardwareKey(KeyEvent.KEYCODE_BACK)
+        notifications.awaitText("1 app")
     }
 
     @Test
@@ -101,48 +91,48 @@ class NotificationFilterFlowTest {
             app("com.fake.app$suffix", "App $suffix")
         } + zulu
         TestDoubles.packageSource.notifyChange()
-        composeRule.waitForIdle()
+        notifications.waitForIdle()
 
-        dispatch(KeyEvent.KEYCODE_STAR)
-        openFilterScreen()
-        composeRule.waitUntilExactlyOneExists(hasText("App 01"), 5_000)
+        notifications.pressHardwareKey(KeyEvent.KEYCODE_STAR)
+        notifications.openFilterScreenFromSettings()
+        notifications.awaitText("App 01")
 
         // "Zulu" is 9858 on T9 and sorts after all 37 App NN rows.
-        for (digit in "9858") dispatch(KeyEvent.KEYCODE_0 + (digit - '0'))
+        for (digit in "9858") notifications.pressHardwareKey(KeyEvent.KEYCODE_0 + (digit - '0'))
 
-        composeRule.waitUntilExactlyOneExists(hasText("9858"), 5_000)
-        composeRule.onAllNodesWithText("Zulu").assertCountEquals(1)
-        composeRule.onAllNodesWithText("App 01").assertCountEquals(0)
-        composeRule.onAllNodesWithText("Allowed").assertCountEquals(0)
-        composeRule.onNodeWithText("1 app", substring = true).assertExists()
+        notifications.awaitText("9858")
+        notifications.assertTextCount("Zulu", expected = 1)
+        notifications.assertTextCount("App 01", expected = 0)
+        notifications.assertTextCount("Allowed", expected = 0)
+        notifications.assertTextExists("1 app", substring = true)
         // The access row stays above the search results, not filtered away.
-        composeRule.onNodeWithText("Notification access").assertExists()
+        notifications.assertTextExists("Notification access")
 
         // The late app is now the focused result, so OK toggles it.
-        dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
-        composeRule.waitUntilExactlyOneExists(hasText("Filtered"), 5_000)
+        notifications.pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        notifications.awaitText("Filtered")
         assertEquals(
             setOf(ZULU),
-            onStore({ composeRule.waitForIdle() }) { settings.filtered.first() },
+            onStore({ notifications.waitForIdle() }) { settings.filtered.first() },
         )
     }
 
     @Test
     fun `without access the settings row says so and the filter screen offers the grant`() {
-        dispatch(KeyEvent.KEYCODE_STAR)
-        composeRule.waitUntilExactlyOneExists(hasText("Access needed"), 5_000)
+        notifications.pressHardwareKey(KeyEvent.KEYCODE_STAR)
+        notifications.awaitText("Access needed")
 
-        openFilterScreen()
-        composeRule.waitUntilExactlyOneExists(hasText("Needed"), 5_000)
+        notifications.openFilterScreenFromSettings()
+        notifications.awaitText("Needed")
     }
 
     @Test
     fun `the access row opens the system grant screen`() {
-        dispatch(KeyEvent.KEYCODE_STAR)
-        openFilterScreen()
-        dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
+        notifications.pressHardwareKey(KeyEvent.KEYCODE_STAR)
+        notifications.openFilterScreenFromSettings()
+        notifications.pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)
 
-        composeRule.waitUntil(5_000) { TestDoubles.appLauncher.launched.isNotEmpty() }
+        notifications.waitUntil(5_000) { TestDoubles.appLauncher.launched.isNotEmpty() }
         assertEquals(
             FakeNotificationAccess.REQUEST_ACTION,
             TestDoubles.appLauncher.launched.first().action,
@@ -151,20 +141,20 @@ class NotificationFilterFlowTest {
 
     @Test
     fun `granting access flips the settings value`() {
-        dispatch(KeyEvent.KEYCODE_STAR)
-        composeRule.waitUntilExactlyOneExists(hasText("Access needed"), 5_000)
+        notifications.pressHardwareKey(KeyEvent.KEYCODE_STAR)
+        notifications.awaitText("Access needed")
 
         access.setGranted(true)
-        composeRule.waitUntilExactlyOneExists(hasText("Off"), 5_000)
+        notifications.awaitText("Off")
     }
 
     @Test
     fun `0 opens the log and the hint is absent when empty`() {
         access.setGranted(true)
-        composeRule.onNodeWithText("Filtered (0)").assertDoesNotExist()
+        notifications.assertTextAbsent("Filtered (0)")
 
-        dispatch(KeyEvent.KEYCODE_0)
-        composeRule.waitUntilExactlyOneExists(hasText("No filtered notifications"), 5_000)
+        notifications.pressHardwareKey(KeyEvent.KEYCODE_0)
+        notifications.awaitText("No filtered notifications")
     }
 
     @Test
@@ -172,21 +162,21 @@ class NotificationFilterFlowTest {
         TestDoubles.notificationLog.seed(
             FilteredNotification("k", "com.a.chat", "Ada", "Lunch?", 1L),
         )
-        composeRule.waitUntilExactlyOneExists(hasText("Filtered (1)"), 5_000)
+        notifications.awaitText("Filtered (1)")
 
-        composeRule.onNodeWithText("Filtered (1)").performClick()
-        composeRule.waitUntilExactlyOneExists(hasText("Ada"), 5_000)
+        notifications.clickText("Filtered (1)")
+        notifications.awaitText("Ada")
     }
 
     @Test
     fun `starOnAnEmptyLogDoesNothingAndOnANonEmptyLogAsks`() {
         access.setGranted(true)
-        dispatch(KeyEvent.KEYCODE_0)
-        composeRule.waitUntilExactlyOneExists(hasText("No filtered notifications"), 5_000)
+        notifications.pressHardwareKey(KeyEvent.KEYCODE_0)
+        notifications.awaitText("No filtered notifications")
 
-        dispatch(KeyEvent.KEYCODE_STAR)
+        notifications.pressHardwareKey(KeyEvent.KEYCODE_STAR)
 
-        composeRule.onNodeWithText("Clear notifications?").assertDoesNotExist()
+        notifications.assertTextAbsent("Clear notifications?")
 
         // Positive control: the same key on a NON-empty log DOES open the
         // confirm, so the absence above is "nothing to clear" rather than a dead
@@ -195,11 +185,11 @@ class NotificationFilterFlowTest {
         TestDoubles.notificationLog.seed(
             FilteredNotification("k", "com.a.chat", "Ada", "Lunch?", 1L),
         )
-        composeRule.waitUntilExactlyOneExists(hasText("Ada"), 5_000)
+        notifications.awaitText("Ada")
 
-        dispatch(KeyEvent.KEYCODE_STAR)
+        notifications.pressHardwareKey(KeyEvent.KEYCODE_STAR)
 
-        composeRule.waitUntilExactlyOneExists(hasText("Clear notifications?"), 5_000)
+        notifications.awaitText("Clear notifications?")
     }
 
     @Test
@@ -208,35 +198,26 @@ class NotificationFilterFlowTest {
         TestDoubles.notificationLog.seed(
             FilteredNotification("k", "com.a.chat", "Ada", "Lunch?", 1L),
         )
-        composeRule.waitUntilExactlyOneExists(hasText("Filtered (1)"), 5_000)
-        dispatch(KeyEvent.KEYCODE_0)
-        composeRule.waitUntilExactlyOneExists(hasText("Ada"), 5_000)
+        notifications.awaitText("Filtered (1)")
+        notifications.pressHardwareKey(KeyEvent.KEYCODE_0)
+        notifications.awaitText("Ada")
 
-        dispatch(KeyEvent.KEYCODE_STAR)
-        composeRule.waitUntilExactlyOneExists(hasText("Clear notifications?"), 5_000)
+        notifications.pressHardwareKey(KeyEvent.KEYCODE_STAR)
+        notifications.awaitText("Clear notifications?")
 
         // Cancel dismisses without clearing. The dialog is its own window, so
         // activity.dispatchKeyEvent cannot reach it in Robolectric; click it.
-        composeRule.onNodeWithText("Cancel").performClick()
-        composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithText("Clear notifications?").fetchSemanticsNodes().isEmpty()
-        }
-        composeRule.waitUntilExactlyOneExists(hasText("Ada"), 5_000)
+        notifications.clickText("Cancel")
+        notifications.awaitTextGone("Clear notifications?")
+        notifications.awaitText("Ada")
 
         // Re-open and confirm with the destructive button (the HintBar also says Clear).
-        dispatch(KeyEvent.KEYCODE_STAR)
-        composeRule.waitUntilExactlyOneExists(hasText("Clear notifications?"), 5_000)
-        composeRule.onNode(hasText("Clear") and hasAnyAncestor(isDialog())).performClick()
+        notifications.pressHardwareKey(KeyEvent.KEYCODE_STAR)
+        notifications.awaitText("Clear notifications?")
+        notifications.clickDialogButton("Clear")
 
-        composeRule.waitUntilExactlyOneExists(hasText("No filtered notifications"), 5_000)
-        composeRule.onNodeWithText("Ada").assertDoesNotExist()
-    }
-
-    private fun openFilterScreen() {
-        dispatch(KeyEvent.KEYCODE_DPAD_DOWN)
-        dispatch(KeyEvent.KEYCODE_DPAD_DOWN)
-        dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
-        composeRule.waitUntilExactlyOneExists(hasText("Notification access"), 5_000)
+        notifications.awaitText("No filtered notifications")
+        notifications.assertTextAbsent("Ada")
     }
 
     private companion object {

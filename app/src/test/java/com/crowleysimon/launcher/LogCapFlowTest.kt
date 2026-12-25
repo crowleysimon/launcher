@@ -2,18 +2,13 @@ package com.crowleysimon.launcher
 
 import android.content.Intent
 import android.view.KeyEvent
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
 import com.crowleysimon.launcher.apps.AppEntry
 import com.crowleysimon.launcher.notifications.FilteredNotification
 import com.crowleysimon.launcher.testing.FakeNotificationAccess
 import com.crowleysimon.launcher.testing.RealNotificationLogRule
 import com.crowleysimon.launcher.testing.TestDoubles
-import com.crowleysimon.launcher.testing.dispatchKey
 import com.crowleysimon.launcher.testing.onStore
+import com.crowleysimon.launcher.testing.robots.storage.LogCapFlowRobot
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -43,7 +38,7 @@ class LogCapFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 2)
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    val composeRule = LogCapFlowRobot()
 
     @Inject
     lateinit var log: NotificationLog
@@ -57,7 +52,7 @@ class LogCapFlowTest {
         hiltRule.inject()
         TestDoubles.packageSource.entries = listOf(app(CHAT, "Chat"))
         TestDoubles.packageSource.notifyChange()
-        composeRule.waitUntilExactlyOneExists(hasTestTag("tile-0"), 5_000)
+        composeRule.awaitTag("tile-0")
     }
 
     @After
@@ -76,11 +71,6 @@ class LogCapFlowTest {
 
     private val pump = { composeRule.waitForIdle() }
 
-    private fun dispatch(keyCode: Int) {
-        composeRule.runOnUiThread { composeRule.activity.dispatchKey(keyCode) }
-        composeRule.waitForIdle()
-    }
-
     @Test
     fun `the real log keeps at most fifty entries and shows the newest first`() {
         onStore(pump) {
@@ -98,11 +88,11 @@ class LogCapFlowTest {
         }
 
         // 51 records, 50 kept: the oldest fell off.
-        composeRule.waitUntilExactlyOneExists(hasText("Filtered (50)"), 5_000)
+        composeRule.awaitText("Filtered (50)")
 
-        dispatch(KeyEvent.KEYCODE_0)
-        composeRule.waitUntilExactlyOneExists(hasText("Title 50"), 5_000)
-        composeRule.waitUntilExactlyOneExists(hasText("Title 49"), 5_000)
+        composeRule.press(KeyEvent.KEYCODE_0)
+        composeRule.awaitText("Title 50")
+        composeRule.awaitText("Title 49")
     }
 
     @Test
@@ -114,12 +104,12 @@ class LogCapFlowTest {
         }
 
         // Three writes, two distinct keys.
-        composeRule.waitUntilExactlyOneExists(hasText("Filtered (2)"), 5_000)
+        composeRule.awaitText("Filtered (2)")
 
-        dispatch(KeyEvent.KEYCODE_0)
-        composeRule.waitUntilExactlyOneExists(hasText("One again"), 5_000)
-        composeRule.waitUntilExactlyOneExists(hasText("Two"), 5_000)
-        composeRule.onAllNodesWithText("One").assertCountEquals(0)
+        composeRule.press(KeyEvent.KEYCODE_0)
+        composeRule.awaitText("One again")
+        composeRule.awaitText("Two")
+        composeRule.assertTextAbsent("One")
     }
 
     private companion object {

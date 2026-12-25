@@ -2,14 +2,10 @@ package com.crowleysimon.launcher
 
 import android.content.Intent
 import android.view.KeyEvent
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithTag
 import com.crowleysimon.launcher.apps.AppEntry
 import com.crowleysimon.launcher.settings.SettingsStore
 import com.crowleysimon.launcher.testing.TestDoubles
-import com.crowleysimon.launcher.testing.dispatchKey
+import com.crowleysimon.launcher.testing.robots.storage.SeedingFlowRobot
 import com.crowleysimon.launcher.testing.onStore
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
@@ -44,7 +40,7 @@ class SeedingFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    val composeRule = SeedingFlowRobot()
 
     @Inject
     lateinit var settings: SettingsStore
@@ -79,18 +75,13 @@ class SeedingFlowTest {
 
     private fun slot(index: Int): String? = onStore(pump) { settings.slots.first()[index] }
 
-    private fun dispatch(keyCode: Int) {
-        composeRule.runOnUiThread { composeRule.activity.dispatchKey(keyCode) }
-        composeRule.waitForIdle()
-    }
-
     @Test
     fun `a fresh start fills the first slots from the installed candidates in order`() {
-        composeRule.waitUntilExactlyOneExists(hasText("1. Phone"), 5_000)
-        composeRule.waitUntilExactlyOneExists(hasText("2. Messages"), 5_000)
-        composeRule.waitUntilExactlyOneExists(hasText("3. Contacts"), 5_000)
+        composeRule.awaitText("1. Phone")
+        composeRule.awaitText("2. Messages")
+        composeRule.awaitText("3. Contacts")
         // Slot 4 has no candidate installed, so it stays a placeholder.
-        composeRule.waitUntilExactlyOneExists(hasText("4. Assign"), 5_000)
+        composeRule.awaitText("4. Assign")
 
         // The grid is not merely recomposed: the pins are in the real file.
         assertEquals("com.android.dialer", slot(0))
@@ -101,16 +92,16 @@ class SeedingFlowTest {
 
     @Test
     fun `a seed pin launches on its digit and takes the focus with it`() {
-        composeRule.waitUntilExactlyOneExists(hasText("1. Phone"), 5_000)
+        composeRule.awaitText("1. Phone")
 
-        dispatch(KeyEvent.KEYCODE_1)
+        composeRule.press(KeyEvent.KEYCODE_1)
 
         composeRule.waitUntil(5_000) { TestDoubles.appLauncher.launched.isNotEmpty() }
         assertEquals(
             "com.android.dialer",
             TestDoubles.appLauncher.launched.single().component?.packageName,
         )
-        composeRule.onNodeWithTag("tile-0").assertIsSelected()
+        composeRule.assertTagSelected("tile-0")
     }
 
     @Test
@@ -118,23 +109,23 @@ class SeedingFlowTest {
         // The store's own rule: an app holds exactly one slot. This is the flow in
         // which a seed candidate would otherwise collide with a pin the user made
         // before the first launch finished.
-        composeRule.waitUntilExactlyOneExists(hasText("1. Phone"), 5_000)
+        composeRule.awaitText("1. Phone")
         onStore(pump) { settings.assignSlot(4, "com.android.dialer") }
-        composeRule.waitUntilExactlyOneExists(hasText("5. Phone"), 5_000)
+        composeRule.awaitText("5. Phone")
 
         onStore(pump) { settings.assignSlot(0, "com.android.dialer") }
 
-        composeRule.waitUntilExactlyOneExists(hasText("1. Phone"), 5_000)
+        composeRule.awaitText("1. Phone")
         assertEquals("com.android.dialer", slot(0))
         assertEquals("the app must not hold two slots", null, slot(4))
-        composeRule.waitUntilExactlyOneExists(hasText("5. Assign"), 5_000)
+        composeRule.awaitText("5. Assign")
     }
 
     @Test
     fun `the seed order is by the candidate list, not by the catalogue's sort`() {
         // The catalogue sorts by label (Contacts, Messages, Phone); the seed
         // priority is dialer, messaging, contacts. Slot 1 is the difference.
-        composeRule.waitUntilExactlyOneExists(hasText("1. Phone"), 5_000)
+        composeRule.awaitText("1. Phone")
         assertEquals("com.android.dialer", slot(0))
     }
 }

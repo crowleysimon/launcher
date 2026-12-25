@@ -2,16 +2,7 @@ package com.crowleysimon.launcher.ui.screens.log
 
 import android.content.Context
 import android.content.Intent
-import android.view.KeyEvent
 import androidx.annotation.StringRes
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onLast
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import com.crowleysimon.launcher.R
 import com.crowleysimon.launcher.apps.AppEntry
@@ -20,7 +11,6 @@ import com.crowleysimon.launcher.apps.InstalledAppsRepository
 import com.crowleysimon.launcher.notifications.FilteredNotification
 import com.crowleysimon.launcher.notifications.NotificationOpenTargets
 import com.crowleysimon.launcher.notifications.PostedNotification
-import com.crowleysimon.launcher.settings.HintBarStyle
 import com.crowleysimon.launcher.settings.SettingsStore
 import com.crowleysimon.launcher.testing.FakeAppLauncher
 import com.crowleysimon.launcher.testing.FakeIconLoader
@@ -28,12 +18,9 @@ import com.crowleysimon.launcher.testing.FakeNotificationAccess
 import com.crowleysimon.launcher.testing.FakeNotificationLog
 import com.crowleysimon.launcher.testing.FakePackageSource
 import com.crowleysimon.launcher.testing.MainDispatcherRule
+import com.crowleysimon.launcher.testing.robots.ScreenTestHarness
+import com.crowleysimon.launcher.testing.robots.notifications.NotificationLogScreenRobot
 import com.crowleysimon.launcher.testing.testSettingsStore
-import com.crowleysimon.family.ui.components.LocalFamilyHintBarStyle
-import com.crowleysimon.launcher.ui.nav.AppController
-import com.crowleysimon.launcher.ui.nav.HardwareKey
-import com.crowleysimon.launcher.ui.nav.Navigator
-import com.crowleysimon.launcher.ui.nav.Screen
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
@@ -60,8 +47,9 @@ import org.robolectric.annotation.Config
 @Config(qualifiers = "w480dp-h960dp")
 class NotificationLogScreenTest {
     @get:Rule val mainRule = MainDispatcherRule()
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val screen = ScreenTestHarness()
 
+    private val logScreen = NotificationLogScreenRobot(screen)
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private val source = FakePackageSource()
     private val launcher = FakeAppLauncher()
@@ -71,8 +59,6 @@ class NotificationLogScreenTest {
     private val scope = CoroutineScope(UnconfinedTestDispatcher() + SupervisorJob())
     private lateinit var settings: SettingsStore
     private lateinit var viewModel: NotificationLogViewModel
-    private lateinit var navigator: Navigator
-    private lateinit var controller: AppController
 
     @Before
     fun setUp() {
@@ -124,22 +110,7 @@ class NotificationLogScreenTest {
     private fun str(@StringRes id: Int, vararg args: Any): String = context.getString(id, *args)
 
     private fun setContent() {
-        navigator = Navigator().apply { push(Screen.NotificationLog) }
-        controller = AppController(navigator)
-        compose.setContent {
-            MaterialTheme {
-                CompositionLocalProvider(LocalFamilyHintBarStyle provides HintBarStyle.DEFAULT.toFamily()) {
-                    NotificationLogScreen(
-                        navigator = navigator,
-                        controller = controller,
-                        viewModel = viewModel,
-                    )
-                }
-            }
-        }
-        // The access state arrives from the fake; the log is seeded by the test.
-        compose.waitUntil(TIMEOUT) { viewModel.state.value.accessGranted == access.granted.value }
-        compose.waitForIdle()
+        logScreen.show(viewModel, access.granted.value)
     }
 
     @Test
@@ -148,10 +119,10 @@ class NotificationLogScreenTest {
         log.seed(notification())
         setContent()
 
-        compose.onNodeWithText(str(R.string.title_notification_log)).assertExists()
-        compose.onNodeWithText("Ada").assertExists()
-        compose.onNodeWithText("Lunch?").assertExists()
-        compose.onNodeWithText("Chat · 14:30").assertExists()
+        logScreen.assertTextExists(str(R.string.title_notification_log))
+        logScreen.assertTextExists("Ada")
+        logScreen.assertTextExists("Lunch?")
+        logScreen.assertTextExists("Chat · 14:30")
     }
 
     @Test
@@ -171,9 +142,9 @@ class NotificationLogScreenTest {
         ))
         setContent()
 
-        compose.onNodeWithText("Work Chat").assertExists()
-        compose.onNodeWithText("Work Chat · 14:30", useUnmergedTree = true).assertExists()
-        compose.onNodeWithText("Unread message").assertExists()
+        logScreen.assertTextExists("Work Chat")
+        logScreen.assertTextExists("Work Chat · 14:30", useUnmergedTree = true)
+        logScreen.assertTextExists("Unread message")
     }
 
     @Test
@@ -182,7 +153,7 @@ class NotificationLogScreenTest {
         log.seed(notification(packageName = "com.a.gone"))
         setContent()
 
-        compose.onNodeWithText("com.a.gone · 14:30", useUnmergedTree = true).assertExists()
+        logScreen.assertTextExists("com.a.gone · 14:30", useUnmergedTree = true)
     }
 
     @Test
@@ -190,22 +161,22 @@ class NotificationLogScreenTest {
         access.setGranted(true)
         setContent()
 
-        compose.onNodeWithText(str(R.string.log_empty)).assertExists()
-        compose.onNodeWithText("Close").assertDoesNotExist()
-        compose.onNodeWithText("Open").assertDoesNotExist()
-        compose.onNodeWithText(str(R.string.hint_clear)).assertDoesNotExist()
+        logScreen.assertTextExists(str(R.string.log_empty))
+        logScreen.assertTextAbsent("Close")
+        logScreen.assertTextAbsent("Open")
+        logScreen.assertTextAbsent(str(R.string.hint_clear))
     }
 
     @Test
     fun `a missing grant is explained and the grant hint opens the settings`() {
         setContent()
 
-        compose.onNodeWithText(str(R.string.log_access_needed)).assertExists()
-        compose.onNodeWithText(str(R.string.hint_grant)).assertExists()
-        compose.onNodeWithText("Open").assertDoesNotExist()
+        logScreen.assertTextExists(str(R.string.log_access_needed))
+        logScreen.assertTextExists(str(R.string.hint_grant))
+        logScreen.assertTextAbsent("Open")
 
-        compose.onNodeWithText(str(R.string.hint_grant)).performClick()
-        compose.waitUntil(TIMEOUT) { launcher.launched.isNotEmpty() }
+        logScreen.clickText(str(R.string.hint_grant))
+        logScreen.waitUntil(TIMEOUT) { launcher.launched.isNotEmpty() }
 
         assertEquals(
             FakeNotificationAccess.REQUEST_ACTION,
@@ -217,12 +188,12 @@ class NotificationLogScreenTest {
     fun `OK on the access-needed log opens the notification access settings`() {
         setContent()
 
-        compose.onNodeWithText(str(R.string.log_access_needed)).assertExists()
+        logScreen.assertTextExists(str(R.string.log_access_needed))
 
         // The access-needed state advertises OK Grant, so the screen must
         // register OK with the controller rather than rely on a touch target.
-        assertEquals(true, controller.handleDpad(KeyEvent.KEYCODE_DPAD_CENTER, true))
-        compose.waitUntil(TIMEOUT) { launcher.launched.isNotEmpty() }
+        assertEquals(true, logScreen.pressCenter())
+        logScreen.waitUntil(TIMEOUT) { launcher.launched.isNotEmpty() }
 
         assertEquals(
             FakeNotificationAccess.REQUEST_ACTION,
@@ -236,12 +207,12 @@ class NotificationLogScreenTest {
 
         // The same grant the filter screen explains, repeated where the run
         // lands: name the app to enable and the restricted-settings remedy.
-        compose.onNodeWithText(str(R.string.log_access_needed)).assertExists()
-        compose.onNodeWithText("Launcher", substring = true).assertExists()
-        compose.onNodeWithText("Allow restricted settings first", substring = true).assertExists()
+        logScreen.assertTextExists(str(R.string.log_access_needed))
+        logScreen.assertTextExists("Launcher", substring = true)
+        logScreen.assertTextExists("Allow restricted settings first", substring = true)
 
-        compose.onNodeWithText(str(R.string.hint_grant)).performClick()
-        compose.waitUntil(TIMEOUT) { launcher.launched.isNotEmpty() }
+        logScreen.clickText(str(R.string.hint_grant))
+        logScreen.waitUntil(TIMEOUT) { launcher.launched.isNotEmpty() }
 
         assertEquals(
             FakeNotificationAccess.REQUEST_ACTION,
@@ -255,8 +226,8 @@ class NotificationLogScreenTest {
         log.seed(notification())
         setContent()
 
-        compose.onNodeWithText("Open").assertDoesNotExist()
-        compose.onNodeWithText(str(R.string.hint_clear)).assertExists()
+        logScreen.assertTextAbsent("Open")
+        logScreen.assertTextExists(str(R.string.hint_clear))
     }
 
     @Test
@@ -265,25 +236,20 @@ class NotificationLogScreenTest {
         log.seed(notification())
         setContent()
 
-        compose.onNodeWithText(str(R.string.hint_clear)).performClick()
-        compose.waitUntil(TIMEOUT) {
-            compose.onAllNodesWithText(str(R.string.confirm_clear_log_title))
-                .fetchSemanticsNodes().isNotEmpty()
-        }
+        logScreen.clickText(str(R.string.hint_clear))
+        logScreen.awaitAnyText(str(R.string.confirm_clear_log_title))
 
-        compose.onNodeWithText(str(R.string.confirm_clear_log_title)).assertExists()
-        compose.onNodeWithText(str(R.string.confirm_clear_log_message)).assertExists()
-        compose.onNodeWithText("Ada").assertExists()
+        logScreen.assertTextExists(str(R.string.confirm_clear_log_title))
+        logScreen.assertTextExists(str(R.string.confirm_clear_log_message))
+        logScreen.assertTextExists("Ada")
 
         // "Clear" names both the hint bar and the dialog's confirm button; the
         // dialog is composed after the bar, so the last match is the confirm.
-        compose.onAllNodesWithText(str(R.string.hint_clear)).assertCountEquals(2)
-        compose.onAllNodesWithText(str(R.string.hint_clear)).onLast().performClick()
-        compose.waitUntil(TIMEOUT) {
-            compose.onAllNodesWithText(str(R.string.log_empty)).fetchSemanticsNodes().isNotEmpty()
-        }
+        logScreen.assertTextCount(str(R.string.hint_clear), expected = 2)
+        logScreen.clickLastText(str(R.string.hint_clear))
+        logScreen.awaitAnyText(str(R.string.log_empty))
 
-        compose.onNodeWithText(str(R.string.log_empty)).assertExists()
+        logScreen.assertTextExists(str(R.string.log_empty))
         assertTrue(log.entries.value.isEmpty())
     }
 
@@ -293,13 +259,10 @@ class NotificationLogScreenTest {
         log.seed(notification())
         setContent()
 
-        assertEquals(true, controller.handleKey(HardwareKey.Star))
-        compose.waitUntil(TIMEOUT) {
-            compose.onAllNodesWithText(str(R.string.confirm_clear_log_title))
-                .fetchSemanticsNodes().isNotEmpty()
-        }
+        assertEquals(true, logScreen.pressStar())
+        logScreen.awaitAnyText(str(R.string.confirm_clear_log_title))
 
-        compose.onNodeWithText(str(R.string.confirm_clear_log_title)).assertExists()
+        logScreen.assertTextExists(str(R.string.confirm_clear_log_title))
     }
 
     @Test
@@ -308,9 +271,9 @@ class NotificationLogScreenTest {
         setContent()
 
         // Nothing to clear, so the screen must not consume the key.
-        assertEquals(false, controller.handleKey(HardwareKey.Star))
+        assertEquals(false, logScreen.pressStar())
 
-        compose.onAllNodesWithText(str(R.string.confirm_clear_log_title)).assertCountEquals(0)
+        logScreen.assertTextCount(str(R.string.confirm_clear_log_title), expected = 0)
     }
 
     @Test
@@ -319,12 +282,12 @@ class NotificationLogScreenTest {
         log.seed(notification())
         setContent()
 
-        compose.onNodeWithText("Ada").performClick()
-        compose.waitUntil(TIMEOUT) { launcher.launched.isNotEmpty() }
+        logScreen.clickText("Ada")
+        logScreen.waitUntil(TIMEOUT) { launcher.launched.isNotEmpty() }
 
         assertEquals(CHAT, launcher.launched.single().component?.packageName)
-        compose.waitUntil(TIMEOUT) { log.entries.value.isEmpty() }
-        compose.onNodeWithText(str(R.string.log_empty)).assertExists()
+        logScreen.waitUntil(TIMEOUT) { log.entries.value.isEmpty() }
+        logScreen.assertTextExists(str(R.string.log_empty))
     }
 
     @Test
@@ -334,10 +297,10 @@ class NotificationLogScreenTest {
         log.seed(notification())
         setContent()
 
-        compose.onNodeWithText("Ada").performClick()
-        compose.waitUntil(TIMEOUT) { viewModel.state.value.launchError != null }
+        logScreen.clickText("Ada")
+        logScreen.waitUntil(TIMEOUT) { viewModel.state.value.launchError != null }
 
-        compose.onNodeWithText(str(R.string.error_launch_failed, "Chat")).assertExists()
+        logScreen.assertTextExists(str(R.string.error_launch_failed, "Chat"))
     }
 
     private companion object {

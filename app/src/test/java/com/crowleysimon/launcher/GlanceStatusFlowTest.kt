@@ -3,24 +3,18 @@ package com.crowleysimon.launcher
 import android.content.ContentProvider
 import android.content.ContentValues
 import android.content.Context
-import android.content.Intent
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
-import android.os.Looper
 import android.view.KeyEvent
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.test.core.app.ApplicationProvider
 import com.crowleysimon.family.ui.status.FamilyStatusContract
-import com.crowleysimon.launcher.apps.AppEntry
 import com.crowleysimon.launcher.settings.SettingsStore
 import com.crowleysimon.launcher.status.ContentProviderGlanceStatusRepository
 import com.crowleysimon.launcher.testing.TestDoubles
-import com.crowleysimon.launcher.testing.dispatchKey
 import com.crowleysimon.launcher.testing.onStore
+import com.crowleysimon.launcher.testing.robots.HomeActivityRobot
+import com.crowleysimon.launcher.testing.robots.testApp
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -40,7 +34,6 @@ import org.junit.runner.RunWith
 import org.junit.runners.model.Statement
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
@@ -61,27 +54,27 @@ class GlanceStatusFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 2)
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    val launcher = HomeActivityRobot()
 
     @Inject
     lateinit var settings: SettingsStore
 
-    private val pump = { composeRule.waitForIdle() }
+    private val pump = { launcher.waitForIdle() }
 
     @Before
     fun setUp() {
         hiltRule.inject()
         TestDoubles.packageSource.entries = listOf(
-            app(CAMERA, "Camera"),
-            app(NOTES, "Notes"),
+            testApp(CAMERA, "Camera"),
+            testApp(NOTES, "Notes"),
         )
         TestDoubles.packageSource.notifyChange()
         onStore(pump) {
             settings.assignSlot(0, CAMERA)
             settings.assignSlot(1, NOTES)
         }
-        composeRule.waitUntilExactlyOneExists(hasText("1. Camera"), 5_000)
-        composeRule.waitUntilExactlyOneExists(hasText("2. Notes"), 5_000)
+        launcher.home.awaitPinned(1, "Camera")
+        launcher.home.awaitPinned(2, "Notes")
     }
 
     @After
@@ -89,81 +82,41 @@ class GlanceStatusFlowTest {
         TestDoubles.reset()
     }
 
-    private fun app(packageName: String, label: String) = AppEntry(
-        packageName = packageName,
-        activityName = "$packageName.Main",
-        label = label,
-        versionCode = 1L,
-        isSystem = false,
-        launchIntent = Intent().setClassName(packageName, "$packageName.Main"),
-    )
-
-    private fun dispatch(keyCode: Int) {
-        composeRule.runOnUiThread { composeRule.activity.dispatchKey(keyCode) }
-        composeRule.waitForIdle()
-    }
-
-    private fun pressBack() {
-        composeRule.activityRule.scenario.onActivity {
-            it.onBackPressedDispatcher.onBackPressed()
-        }
-        composeRule.waitForIdle()
-    }
-
-    private fun notifyStatusChange(uri: Uri) {
-        composeRule.runOnUiThread {
-            composeRule.activity.contentResolver.notifyChange(uri, null)
-            shadowOf(Looper.getMainLooper()).idle()
-        }
-        composeRule.waitForIdle()
-    }
-
     @Test
     fun `real status providers render on Home and update live on ContentObserver`() {
-        composeRule.waitUntilExactlyOneExists(
-            hasTestTag("home-glance-status"),
-            5_000,
-        )
-        composeRule.waitUntilExactlyOneExists(
-            hasText("19° · Buy milk"),
-            5_000,
-        )
+        launcher.home.awaitGlanceStatus()
+        launcher.home.awaitGlanceText("19° · Buy milk")
 
         FakeWeatherProvider.row = arrayOf("22° · Clear", "22°", null, 11_000L)
-        notifyStatusChange(FamilyStatusContract.Weather.CONTENT_URI)
+        launcher.notifyContentChange(FamilyStatusContract.Weather.CONTENT_URI)
 
-        composeRule.waitUntilExactlyOneExists(
-            hasText("22° · Clear · Buy milk"),
-            5_000,
-        )
+        launcher.home.awaitGlanceText("22° · Clear · Buy milk")
 
         FakeWeatherProvider.row = null
         FakeNotesProvider.row = null
-        notifyStatusChange(FamilyStatusContract.Weather.CONTENT_URI)
+        launcher.notifyContentChange(FamilyStatusContract.Weather.CONTENT_URI)
 
-        composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithTag("home-glance-status").fetchSemanticsNodes().isEmpty()
-        }
+        launcher.home.awaitGlanceStatusAbsent()
     }
 
     @Test
     fun `glance status strip does not steal focus from keypad grid navigation or digit launch`() {
-        composeRule.waitUntilExactlyOneExists(hasText("19° · Buy milk"), 5_000)
+        launcher.home.awaitGlanceText("19° · Buy milk")
 
         // Focus starts on tile 0 (Camera); Right moves to tile 1 (Notes) and OK launches it.
-        dispatch(KeyEvent.KEYCODE_DPAD_RIGHT)
-        dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
+        launcher.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        launcher.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
-        composeRule.waitUntil(5_000) { TestDoubles.appLauncher.launched.size == 1 }
+        launcher.awaitLaunchCount(1)
         assertEquals(
             NOTES,
             TestDoubles.appLauncher.launched[0].component?.packageName,
         )
 
         // Digit 1 launches slot 0 (Camera) directly while the glance strip is still visible.
-        dispatch(KeyEvent.KEYCODE_1)
+        launcher.press(KeyEvent.KEYCODE_1)
 
-        composeRule.waitUntil(5_000) { TestDoubles.appLauncher.launched.size == 2 }
+        launcher.awaitLaunchCount(2)
         assertEquals(
             CAMERA,
             TestDoubles.appLauncher.launched[1].component?.packageName,
@@ -172,19 +125,16 @@ class GlanceStatusFlowTest {
 
     @Test
     fun `glance status strip only shows on Home and returns after Back`() {
-        composeRule.waitUntilExactlyOneExists(hasText("19° · Buy milk"), 5_000)
+        launcher.home.awaitGlanceText("19° · Buy milk")
 
         // Open All apps (#): destination-unique text confirms navigation completed.
-        dispatch(KeyEvent.KEYCODE_POUND)
-        composeRule.waitUntilExactlyOneExists(hasText("Type digits to search"), 5_000)
-        composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithTag("home-glance-status").fetchSemanticsNodes().isEmpty()
-        }
+        launcher.allApps.open()
+        launcher.home.awaitGlanceStatusAbsent()
 
         // Back unwinds to Home and the glance strip reappears.
-        pressBack()
-        composeRule.waitUntilExactlyOneExists(hasTestTag("tile-0"), 5_000)
-        composeRule.waitUntilExactlyOneExists(hasText("19° · Buy milk"), 5_000)
+        launcher.pressBack()
+        launcher.home.awaitTile()
+        launcher.home.awaitGlanceText("19° · Buy milk")
     }
 
     class RealGlanceStatusRule : TestRule {

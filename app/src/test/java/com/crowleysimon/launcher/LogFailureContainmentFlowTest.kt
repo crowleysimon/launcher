@@ -1,19 +1,12 @@
 package com.crowleysimon.launcher
 
-import android.content.Intent
 import android.view.KeyEvent
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import androidx.lifecycle.Lifecycle
-import com.crowleysimon.launcher.apps.AppEntry
 import com.crowleysimon.launcher.notifications.FilteredNotification
 import com.crowleysimon.launcher.testing.FakeNotificationAccess
 import com.crowleysimon.launcher.testing.TestDoubles
-import com.crowleysimon.launcher.testing.dispatchKey
+import com.crowleysimon.launcher.testing.robots.HomeActivityRobot
+import com.crowleysimon.launcher.testing.robots.testApp
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -43,7 +36,7 @@ class LogFailureContainmentFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    val launcher = HomeActivityRobot()
 
     init {
         TestDoubles.notificationAccess = FakeNotificationAccess(initialGranted = true)
@@ -52,13 +45,13 @@ class LogFailureContainmentFlowTest {
     @Before
     fun setUp() {
         hiltRule.inject()
-        TestDoubles.packageSource.entries = listOf(app(CAMERA, "Camera"))
+        TestDoubles.packageSource.entries = listOf(testApp(CAMERA, "Camera"))
         TestDoubles.packageSource.notifyChange()
         TestDoubles.notificationLog.seed(
             FilteredNotification("k1", CAMERA, "Ada", "Lunch?", 1L),
             FilteredNotification("k2", CAMERA, "Bo", "Standup?", 2L),
         )
-        composeRule.waitUntilExactlyOneExists(hasText("Filtered (2)"), 5_000)
+        launcher.notificationLog.awaitBadge(2)
     }
 
     @After
@@ -66,49 +59,32 @@ class LogFailureContainmentFlowTest {
         TestDoubles.reset()
     }
 
-    private fun app(packageName: String, label: String) = AppEntry(
-        packageName = packageName,
-        activityName = "$packageName.Main",
-        label = label,
-        versionCode = 1L,
-        isSystem = false,
-        launchIntent = Intent().setClassName(packageName, "$packageName.Main"),
-    )
-
-    private fun dispatch(keyCode: Int) {
-        composeRule.runOnUiThread { composeRule.activity.dispatchKey(keyCode) }
-        composeRule.waitForIdle()
-    }
-
-    private fun openLogAndFocusAda() {
-        dispatch(KeyEvent.KEYCODE_0)
-        composeRule.waitUntilExactlyOneExists(hasText("Ada"), 5_000)
-    }
-
     @Test
     fun `a failed remove keeps the entry and the screen`() {
-        openLogAndFocusAda()
+        launcher.press(KeyEvent.KEYCODE_0)
+        launcher.notificationLog.awaitEntry("Ada")
 
         TestDoubles.notificationLog.failNextWrite = true
-        dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
+        launcher.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
         // The write threw; the entry it would have removed is still there and
         // nothing escaped to the activity.
-        composeRule.waitUntilExactlyOneExists(hasText("Ada"), 5_000)
-        assertEquals(Lifecycle.State.RESUMED, composeRule.activity.lifecycle.currentState)
+        launcher.notificationLog.awaitEntry("Ada")
+        assertEquals(Lifecycle.State.RESUMED, launcher.lifecycleState)
     }
 
     @Test
     fun `a failed clear keeps the log and the screen`() {
-        openLogAndFocusAda()
+        launcher.press(KeyEvent.KEYCODE_0)
+        launcher.notificationLog.awaitEntry("Ada")
 
         TestDoubles.notificationLog.failNextWrite = true
-        dispatch(KeyEvent.KEYCODE_STAR)
-        composeRule.waitUntilExactlyOneExists(hasText("Clear notifications?"), 5_000)
-        composeRule.onNode(hasText("Clear") and hasAnyAncestor(isDialog())).performClick()
+        launcher.press(KeyEvent.KEYCODE_STAR)
+        launcher.notificationLog.awaitClearConfirm()
+        launcher.notificationLog.confirmClearDialog()
 
-        composeRule.waitUntilExactlyOneExists(hasText("Ada"), 5_000)
-        assertEquals(Lifecycle.State.RESUMED, composeRule.activity.lifecycle.currentState)
+        launcher.notificationLog.awaitEntry("Ada")
+        assertEquals(Lifecycle.State.RESUMED, launcher.lifecycleState)
     }
 
     private companion object {

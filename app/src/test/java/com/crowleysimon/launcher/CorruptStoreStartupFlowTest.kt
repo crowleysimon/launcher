@@ -1,18 +1,14 @@
 package com.crowleysimon.launcher
 
-import android.content.Intent
 import android.view.KeyEvent
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import com.crowleysimon.launcher.apps.AppEntry
 import com.crowleysimon.launcher.settings.SettingsStore
 import com.crowleysimon.launcher.testing.CorruptLogStoreRule
 import com.crowleysimon.launcher.testing.CorruptSettingsStoreRule
 import com.crowleysimon.launcher.testing.FakeNotificationAccess
 import com.crowleysimon.launcher.testing.TestDoubles
-import com.crowleysimon.launcher.testing.dispatchKey
 import com.crowleysimon.launcher.testing.onStore
+import com.crowleysimon.launcher.testing.robots.HomeActivityRobot
+import com.crowleysimon.launcher.testing.robots.testApp
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -52,7 +48,7 @@ class CorruptStoreStartupFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 3)
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    val launcher = HomeActivityRobot()
 
     @Inject
     lateinit var settings: SettingsStore
@@ -64,7 +60,7 @@ class CorruptStoreStartupFlowTest {
     @Before
     fun setUp() {
         hiltRule.inject()
-        TestDoubles.packageSource.entries = listOf(app("com.example.camera", "Camera"))
+        TestDoubles.packageSource.entries = listOf(testApp("com.example.camera", "Camera"))
         TestDoubles.packageSource.notifyChange()
     }
 
@@ -73,37 +69,23 @@ class CorruptStoreStartupFlowTest {
         TestDoubles.reset()
     }
 
-    private fun app(packageName: String, label: String) = AppEntry(
-        packageName = packageName,
-        activityName = "$packageName.Main",
-        label = label,
-        versionCode = 1L,
-        isSystem = false,
-        launchIntent = Intent().setClassName(packageName, "$packageName.Main"),
-    )
-
-    private val pump = { composeRule.waitForIdle() }
-
-    private fun dispatch(keyCode: Int) {
-        composeRule.runOnUiThread { composeRule.activity.dispatchKey(keyCode) }
-        composeRule.waitForIdle()
-    }
+    private val pump = { launcher.waitForIdle() }
 
     @Test
     fun `a corrupt log store is replaced at startup and the log opens empty`() {
         // The grid booting at all is the no-crash-loop half.
-        composeRule.waitUntilExactlyOneExists(hasTestTag("tile-0"), 5_000)
+        launcher.home.awaitTile()
 
-        dispatch(KeyEvent.KEYCODE_0)
-        composeRule.waitUntilExactlyOneExists(hasText("No filtered notifications"), 5_000)
+        launcher.press(KeyEvent.KEYCODE_0)
+        launcher.notificationLog.awaitNoFilteredNotifications()
     }
 
     @Test
     fun `a corrupt settings store falls back to defaults at startup`() {
-        composeRule.waitUntilExactlyOneExists(hasTestTag("tile-0"), 5_000)
+        launcher.home.awaitTile()
 
         assertEquals(List(9) { null }, onStore(pump) { settings.slots.first() })
         assertEquals(emptySet<String>(), onStore(pump) { settings.hidden.first() })
-        composeRule.waitUntilExactlyOneExists(hasText("1. Assign"), 5_000)
+        launcher.home.awaitUnassigned()
     }
 }

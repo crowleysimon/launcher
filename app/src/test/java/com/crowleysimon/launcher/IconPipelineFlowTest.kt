@@ -1,15 +1,12 @@
 package com.crowleysimon.launcher
 
-import android.content.Intent
 import android.view.KeyEvent
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import com.crowleysimon.launcher.apps.AppEntry
+import com.crowleysimon.launcher.settings.SettingsStore
 import com.crowleysimon.launcher.testing.RealIconLoaderRule
 import com.crowleysimon.launcher.testing.TestDoubles
-import com.crowleysimon.launcher.testing.dispatchKey
+import com.crowleysimon.launcher.testing.onStore
+import com.crowleysimon.launcher.testing.robots.HomeActivityRobot
+import com.crowleysimon.launcher.testing.robots.testApp
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -41,27 +38,27 @@ class IconPipelineFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 2)
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    val launcher = HomeActivityRobot()
 
     @Inject
-    lateinit var settings: com.crowleysimon.launcher.settings.SettingsStore
+    lateinit var settings: SettingsStore
 
-    private val pump = { composeRule.waitForIdle() }
+    private val pump = { launcher.waitForIdle() }
 
     @Before
     fun setUp() {
         hiltRule.inject()
         TestDoubles.packageSource.entries = listOf(
-            app(CAMERA, "Camera"),
-            app(GHOST, "Ghost"),
+            testApp(CAMERA, "Camera"),
+            testApp(GHOST, "Ghost"),
         )
         TestDoubles.packageSource.notifyChange()
         // The icon only renders on a filled tile: pin both to slot 1 and 2.
-        com.crowleysimon.launcher.testing.onStore(pump) {
+        onStore(pump) {
             settings.assignSlot(0, CAMERA)
             settings.assignSlot(1, GHOST)
         }
-        composeRule.waitUntilExactlyOneExists(hasText("1. Camera"), 5_000)
+        launcher.home.awaitPinned(1, "Camera")
     }
 
     @After
@@ -69,38 +66,20 @@ class IconPipelineFlowTest {
         TestDoubles.reset()
     }
 
-    private fun app(packageName: String, label: String) = AppEntry(
-        packageName = packageName,
-        activityName = "$packageName.Main",
-        label = label,
-        versionCode = 1L,
-        isSystem = false,
-        launchIntent = Intent().setClassName(packageName, "$packageName.Main"),
-    )
-
-    private fun dispatch(keyCode: Int) {
-        composeRule.runOnUiThread { composeRule.activity.dispatchKey(keyCode) }
-        composeRule.waitForIdle()
-    }
-
     @Test
     fun `an installed app's icon is decoded and cached across a round trip`() {
         // The loader ran for the tiles, the decoded Camera has no monogram and
         // the icon-less Ghost keeps one.
-        composeRule.waitUntil(5_000) { realIcons.lookupsByPackage[CAMERA] != null }
-        composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithText("C").fetchSemanticsNodes().isEmpty()
-        }
-        composeRule.onAllNodesWithText("C").assertCountEquals(0)
-        composeRule.waitUntilExactlyOneExists(hasText("G"), 5_000)
+        launcher.waitUntil(5_000) { realIcons.lookupsByPackage[CAMERA] != null }
+        launcher.home.awaitMonogramAbsent("C")
+        launcher.home.awaitMonogram("G")
 
         val cameraLookups = realIcons.lookupsByPackage.getValue(CAMERA)
 
-        dispatch(KeyEvent.KEYCODE_POUND)
-        composeRule.waitUntilExactlyOneExists(hasText("Type digits to search"), 5_000)
-        dispatch(KeyEvent.KEYCODE_BACK)
-        composeRule.waitUntilExactlyOneExists(hasText("1. Camera"), 5_000)
-        composeRule.waitForIdle()
+        launcher.allApps.open()
+        launcher.press(KeyEvent.KEYCODE_BACK)
+        launcher.home.awaitPinned(1, "Camera")
+        launcher.waitForIdle()
 
         assertEquals(
             "the decoded icon must be cached per package+version (nulls are retried by design)",

@@ -1,19 +1,12 @@
 package com.crowleysimon.launcher
 
-import android.content.Intent
 import android.view.KeyEvent
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isSelected
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import com.crowleysimon.launcher.apps.AppEntry
 import com.crowleysimon.launcher.settings.SettingsStore
 import com.crowleysimon.launcher.testing.FakeNotificationAccess
 import com.crowleysimon.launcher.testing.TestDoubles
-import com.crowleysimon.launcher.testing.dispatchKey
 import com.crowleysimon.launcher.testing.onStore
+import com.crowleysimon.launcher.testing.robots.HomeActivityRobot
+import com.crowleysimon.launcher.testing.robots.testApp
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -42,7 +35,7 @@ class NotificationFilterSearchAndBackFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    val launcher = HomeActivityRobot()
 
     @Inject
     lateinit var settings: SettingsStore
@@ -51,18 +44,18 @@ class NotificationFilterSearchAndBackFlowTest {
         TestDoubles.notificationAccess = it
     }
 
-    private val pump = { composeRule.waitForIdle() }
+    private val pump = { launcher.waitForIdle() }
 
     @Before
     fun setUp() {
         hiltRule.inject()
         TestDoubles.packageSource.entries = listOf(
-            app(ALPHA, "Alpha"),
-            app(BETA, "Beta"),
-            app(GAMMA, "Gamma"),
+            testApp(ALPHA, "Alpha"),
+            testApp(BETA, "Beta"),
+            testApp(GAMMA, "Gamma"),
         )
         TestDoubles.packageSource.notifyChange()
-        composeRule.waitUntilExactlyOneExists(hasTestTag("tile-0"), 5_000)
+        launcher.home.awaitTile()
     }
 
     @After
@@ -70,144 +63,96 @@ class NotificationFilterSearchAndBackFlowTest {
         TestDoubles.reset()
     }
 
-    private fun app(packageName: String, label: String) = AppEntry(
-        packageName = packageName,
-        activityName = "$packageName.Main",
-        label = label,
-        versionCode = 1L,
-        isSystem = false,
-        launchIntent = Intent().setClassName(packageName, "$packageName.Main"),
-    )
-
-    private fun dispatch(keyCode: Int) {
-        composeRule.runOnUiThread { composeRule.activity.dispatchKey(keyCode) }
-        composeRule.waitForIdle()
-    }
-
-    private fun pressBack() {
-        composeRule.activityRule.scenario.onActivity {
-            it.onBackPressedDispatcher.onBackPressed()
-        }
-        composeRule.waitForIdle()
-    }
-
-    private fun openNotificationFilter() {
-        dispatch(KeyEvent.KEYCODE_STAR)
-        composeRule.waitUntilExactlyOneExists(hasText("Default home", substring = true), 5_000)
-        // Row 3 is Notification filter; numbered menu runs it directly.
-        dispatch(KeyEvent.KEYCODE_3)
-        composeRule.waitUntilExactlyOneExists(hasText("Notification access"), 5_000)
-        composeRule.waitUntilExactlyOneExists(hasText("Alpha"), 5_000)
-    }
-
     @Test
     fun `Back erases filter search digits one by one before returning to Settings`() {
-        openNotificationFilter()
+        launcher.notificationFilter.openFromHome("Alpha")
 
         // "Gamma" is 42662 on T9; typing "42" filters to Gamma and reveals the Erase hint.
-        dispatch(KeyEvent.KEYCODE_4)
-        dispatch(KeyEvent.KEYCODE_2)
-        composeRule.waitUntilExactlyOneExists(hasText("42"), 5_000)
-        composeRule.waitUntilExactlyOneExists(hasText("Erase"), 5_000)
-        composeRule.onAllNodesWithText("Alpha").assertCountEquals(0)
-        composeRule.onAllNodesWithText("Gamma").assertCountEquals(1)
+        launcher.typeDigits("42")
+        launcher.notificationFilter.awaitQuery("42")
+        launcher.notificationFilter.awaitEraseHint()
+        launcher.notificationFilter.assertAppAbsent("Alpha")
+        launcher.notificationFilter.assertSingleApp("Gamma")
 
         // First Back erases '2', leaving "4" and staying on Notification filter.
-        pressBack()
-        composeRule.waitUntilExactlyOneExists(hasText("4"), 5_000)
-        composeRule.waitUntilExactlyOneExists(hasText("Notification access"), 5_000)
+        launcher.pressBack()
+        launcher.notificationFilter.awaitQuery("4")
+        launcher.notificationFilter.awaitOpen()
 
         // Second Back erases '4', restoring the full list and hiding the Erase hint.
-        pressBack()
-        composeRule.waitUntilExactlyOneExists(hasText("Type digits to search"), 5_000)
-        composeRule.waitUntilExactlyOneExists(hasText("Alpha"), 5_000)
-        composeRule.onAllNodesWithText("Erase").assertCountEquals(0)
+        launcher.pressBack()
+        launcher.notificationFilter.awaitSearchPrompt()
+        launcher.notificationFilter.awaitApp("Alpha")
+        launcher.notificationFilter.assertEraseHintAbsent()
 
         // Third Back pops back to Settings.
-        pressBack()
-        composeRule.waitUntilExactlyOneExists(hasText("Settings"), 5_000)
-        composeRule.onAllNodesWithText("Notification access").assertCountEquals(0)
+        launcher.pressBack()
+        launcher.settings.awaitHeader()
+        launcher.notificationFilter.assertAbsent()
     }
 
     @Test
     fun `leaving Notification filter clears its search query on re-entry`() {
-        openNotificationFilter()
+        launcher.notificationFilter.openFromHome("Alpha")
 
-        dispatch(KeyEvent.KEYCODE_4)
-        dispatch(KeyEvent.KEYCODE_2)
-        composeRule.waitUntilExactlyOneExists(hasText("42"), 5_000)
-        composeRule.onAllNodesWithText("Alpha").assertCountEquals(0)
+        launcher.typeDigits("42")
+        launcher.notificationFilter.awaitQuery("42")
+        launcher.notificationFilter.assertAppAbsent("Alpha")
 
         // Leave via Home intent without manually erasing the query.
-        composeRule.runOnUiThread {
-            composeRule.activity.onNewIntent(
-                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
-            )
-        }
-        composeRule.waitForIdle()
-        composeRule.waitUntilExactlyOneExists(hasTestTag("tile-0"), 5_000)
+        launcher.sendHomeIntent()
+        launcher.home.awaitTile()
 
         // Re-entering Notification filter starts with an empty query and all apps visible.
-        openNotificationFilter()
-        composeRule.waitUntilExactlyOneExists(hasText("Type digits to search"), 5_000)
-        composeRule.waitUntilExactlyOneExists(hasText("Beta"), 5_000)
-        composeRule.waitUntilExactlyOneExists(hasText("Gamma"), 5_000)
+        launcher.notificationFilter.openFromHome("Alpha")
+        launcher.notificationFilter.awaitSearchPrompt()
+        launcher.notificationFilter.awaitApp("Beta")
+        launcher.notificationFilter.awaitApp("Gamma")
     }
 
     @Test
     fun `toggling a filter keeps focus on that app even though filtering re-sorts the list`() {
-        openNotificationFilter()
+        launcher.notificationFilter.openFromHome("Alpha")
 
         // Move from Access (0) -> Alpha (1) -> Beta (2) -> Gamma (3).
-        repeat(3) { dispatch(KeyEvent.KEYCODE_DPAD_DOWN) }
-        composeRule.waitUntilExactlyOneExists(hasText("Gamma") and isSelected(), 5_000)
+        repeat(3) { launcher.press(KeyEvent.KEYCODE_DPAD_DOWN) }
+        launcher.notificationFilter.awaitSelectedApp("Gamma")
 
         // Toggle Gamma ON: Gamma re-sorts above Alpha/Beta, yet focus stays on Gamma by identity.
-        dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
-        composeRule.waitUntilExactlyOneExists(
-            hasText("Gamma") and hasText("Filtered") and isSelected(),
-            5_000,
-        )
+        launcher.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        launcher.notificationFilter.awaitSelectedApp("Gamma", filtered = true)
         assertEquals(setOf(GAMMA), onStore(pump) { settings.filtered.first() })
 
         // Pressing OK again without moving D-pad toggles Gamma back OFF, proving focus followed it.
-        dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
-        composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithText("Filtered").fetchSemanticsNodes().isEmpty()
-        }
+        launcher.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        launcher.notificationFilter.awaitNoFilteredRows()
         assertEquals(emptySet<String>(), onStore(pump) { settings.filtered.first() })
     }
 
     @Test
     fun `Home intent from Rename pops the deep stack and re-enables hardware shortcuts`() {
         onStore(pump) { settings.assignSlot(0, ALPHA) }
-        composeRule.waitUntilExactlyOneExists(hasText("1. Alpha"), 5_000)
+        launcher.home.awaitPinned(1, "Alpha")
 
         // Home (focused on filled tile 0) -> * (HomeMenu) -> 1 (AppActions) -> Rename.
-        dispatch(KeyEvent.KEYCODE_STAR)
-        composeRule.waitUntilExactlyOneExists(hasText("Actions for Alpha", substring = true), 5_000)
+        launcher.press(KeyEvent.KEYCODE_STAR)
+        launcher.home.awaitHomeMenu("Alpha")
 
-        dispatch(KeyEvent.KEYCODE_1)
-        composeRule.waitUntilExactlyOneExists(hasText("Rename", substring = true), 5_000)
+        launcher.press(KeyEvent.KEYCODE_1)
+        launcher.appActions.awaitRenameAction()
 
         // Row 3 on a pinned app's AppActions menu is Rename? Use D-pad/number safely by finding Rename.
         // Pinned app actions: 1 Move to slot, 2 Remove from slot, 3 Rename, ...
-        dispatch(KeyEvent.KEYCODE_3)
-        composeRule.waitUntilExactlyOneExists(hasText("Rename app"), 5_000)
+        launcher.press(KeyEvent.KEYCODE_3)
+        launcher.rename.awaitOpen()
 
         // Home key from Rename must unwind the whole stack back to Home.
-        composeRule.runOnUiThread {
-            composeRule.activity.onNewIntent(
-                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
-            )
-        }
-        composeRule.waitForIdle()
-        composeRule.waitUntilExactlyOneExists(hasTestTag("tile-0"), 5_000)
-        composeRule.onAllNodesWithText("Rename app").assertCountEquals(0)
+        launcher.sendHomeIntent()
+        launcher.home.awaitTile()
+        launcher.rename.assertAbsent()
 
         // Hardware shortcuts (disabled while Rename owned the keyboard) must work again on Home.
-        dispatch(KeyEvent.KEYCODE_POUND)
-        composeRule.waitUntilExactlyOneExists(hasText("Type digits to search"), 5_000)
+        launcher.allApps.open()
     }
 
     private companion object {

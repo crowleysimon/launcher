@@ -2,33 +2,14 @@ package com.crowleysimon.launcher
 
 import android.app.Application
 import android.content.Intent
-import android.os.SystemClock
 import android.view.KeyEvent
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.isSelected
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performImeAction
-import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
-import com.crowleysimon.launcher.apps.AppEntry
 import com.crowleysimon.launcher.settings.SettingsStore
 import com.crowleysimon.launcher.testing.FakeNotificationAccess
 import com.crowleysimon.launcher.testing.TestDoubles
-import com.crowleysimon.launcher.testing.dispatchKey
-import com.crowleysimon.launcher.testing.dispatchKeyPreIme
 import com.crowleysimon.launcher.testing.onStore
+import com.crowleysimon.launcher.testing.robots.HomeActivityRobot
+import com.crowleysimon.launcher.testing.robots.testApp
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -68,55 +49,28 @@ class AppActionsFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    val launcher = HomeActivityRobot()
 
     @Inject
     lateinit var settings: SettingsStore
+
+    private val pump = { launcher.waitForIdle() }
 
     @Before
     fun setUp() {
         hiltRule.inject()
         TestDoubles.packageSource.entries = listOf(
-            app("com.example.camera", "Camera"),
-            app("com.example.launcher", "Launcher"),
-            app("com.example.maps", "Maps"),
+            testApp("com.example.camera", "Camera"),
+            testApp("com.example.launcher", "Launcher"),
+            testApp("com.example.maps", "Maps"),
         )
         TestDoubles.packageSource.notifyChange()
-        composeRule.waitUntilExactlyOneExists(hasTestTag("tile-0"), 5_000)
+        launcher.home.awaitTile()
     }
 
     @After
     fun tearDown() {
         TestDoubles.reset()
-    }
-
-    private fun app(packageName: String, label: String) = AppEntry(
-        packageName = packageName,
-        activityName = "$packageName.Main",
-        label = label,
-        versionCode = 1L,
-        isSystem = false,
-        launchIntent = Intent().setClassName(packageName, "$packageName.Main"),
-    )
-
-    /** Keeps the Robolectric looper turning while the store is read. */
-    private val pump = { composeRule.waitForIdle() }
-
-    private fun dispatch(keyCode: Int) {
-        composeRule.runOnUiThread { composeRule.activity.dispatchKey(keyCode) }
-        composeRule.waitForIdle()
-    }
-
-    private fun openAllApps() {
-        dispatch(KeyEvent.KEYCODE_POUND)
-        composeRule.waitUntilExactlyOneExists(hasText("Type digits to search"), 5_000)
-    }
-
-    /** `#`, then `*` on the focused row: the first app, Camera, unpinned. */
-    private fun openActions() {
-        openAllApps()
-        dispatch(KeyEvent.KEYCODE_STAR)
-        composeRule.waitUntilExactlyOneExists(hasText("Assign to slot", substring = true), 5_000)
     }
 
     private fun slot(index: Int): String? = onStore(pump) { settings.slots.first()[index] }
@@ -126,17 +80,16 @@ class AppActionsFlowTest {
     @Test
     fun `an app assigned through the UI lands in the real store and on the grid`() {
         // OK on the empty first slot opens the assign flow for slot 1.
-        dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
-        composeRule.waitUntilExactlyOneExists(hasText("Slot 1 · Choose an app"), 5_000)
+        launcher.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        launcher.slotPicker.awaitSlot(1)
 
-        dispatch(KeyEvent.KEYCODE_2)
-        dispatch(KeyEvent.KEYCODE_2)
-        composeRule.waitUntilExactlyOneExists(hasText("Camera"), 5_000)
+        launcher.typeDigits("22")
+        launcher.allApps.awaitApp("Camera")
 
-        dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
+        launcher.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
-        composeRule.waitUntilExactlyOneExists(hasTestTag("tile-0"), 5_000)
-        composeRule.waitUntilExactlyOneExists(hasText("1. Camera"), 5_000)
+        launcher.home.awaitTile()
+        launcher.home.awaitPinned(1, "Camera")
         assertEquals("com.example.camera", slot(0))
         assertNull(slot(1))
     }
@@ -148,19 +101,19 @@ class AppActionsFlowTest {
             settings.assignSlot(2, "com.example.maps")
         }
 
-        openActions()
-        dispatch(KeyEvent.KEYCODE_1)
-        composeRule.waitUntilExactlyOneExists(hasText("1 Launcher"), 5_000)
+        launcher.appActions.openFromAllApps()
+        launcher.press(KeyEvent.KEYCODE_1)
+        launcher.slotPicker.awaitOption("1 Launcher")
 
         // Walk every row: each Down scrolls the next numbered row into view, so
         // the absence of a tenth row and the occupant labels are both pinned.
-        dispatch(KeyEvent.KEYCODE_DPAD_DOWN)
-        composeRule.waitUntilExactlyOneExists(hasText("2 Empty"), 5_000)
-        dispatch(KeyEvent.KEYCODE_DPAD_DOWN)
-        composeRule.waitUntilExactlyOneExists(hasText("3 Maps"), 5_000)
+        launcher.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        launcher.slotPicker.awaitOption("2 Empty")
+        launcher.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        launcher.slotPicker.awaitOption("3 Maps")
         for (number in 4..9) {
-            dispatch(KeyEvent.KEYCODE_DPAD_DOWN)
-            composeRule.waitUntilExactlyOneExists(hasText("$number Empty"), 5_000)
+            launcher.press(KeyEvent.KEYCODE_DPAD_DOWN)
+            launcher.slotPicker.awaitOption("$number Empty")
         }
 
         // Looking at the list assigned nothing.
@@ -171,11 +124,11 @@ class AppActionsFlowTest {
     @Test
     fun `a stored pin is read back and launches on its digit`() {
         onStore(pump) { settings.assignSlot(3, "com.example.maps") }
-        composeRule.waitUntilExactlyOneExists(hasText("4. Maps"), 5_000)
+        launcher.home.awaitPinned(4, "Maps")
 
-        dispatch(KeyEvent.KEYCODE_4)
+        launcher.press(KeyEvent.KEYCODE_4)
 
-        composeRule.waitUntil(5_000) { TestDoubles.appLauncher.launched.isNotEmpty() }
+        launcher.awaitAppLaunch()
         assertEquals(
             "com.example.maps",
             TestDoubles.appLauncher.launched.single().component?.packageName,
@@ -184,337 +137,281 @@ class AppActionsFlowTest {
 
     @Test
     fun `the slot picker assigns the numbered slot and lands back in all apps`() {
-        openActions()
+        launcher.appActions.openFromAllApps()
 
-        dispatch(KeyEvent.KEYCODE_1)
-        composeRule.waitUntilExactlyOneExists(hasText("1 Empty"), 5_000)
+        launcher.press(KeyEvent.KEYCODE_1)
+        launcher.slotPicker.awaitOption("1 Empty")
         // The picker's subtitle names the app it is about to assign.
-        composeRule.waitUntilExactlyOneExists(hasText("Camera", substring = true), 5_000)
+        launcher.slotPicker.awaitAppSubtitle("Camera")
 
-        dispatch(KeyEvent.KEYCODE_3)
+        launcher.press(KeyEvent.KEYCODE_3)
 
-        composeRule.waitUntilExactlyOneExists(hasText("All apps"), 5_000)
+        launcher.allApps.awaitHeader()
         assertEquals("com.example.camera", slot(2))
         // The row in All apps now carries the slot badge, and only that row
         // does: the row node merges the label and the badge into one node.
-        composeRule.onAllNodes(hasText("Camera") and hasText("3")).assertCountEquals(1)
+        launcher.allApps.assertRowHasLabelAndBadge("Camera", "3")
     }
 
     @Test
     fun `the slot picker exits to home and clears the query when opened from assign mode`() {
         // OK on the empty first slot opens All apps in assign mode for slot 1.
-        dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
-        composeRule.waitUntilExactlyOneExists(hasText("Slot 1 · Choose an app"), 5_000)
+        launcher.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        launcher.slotPicker.awaitSlot(1)
 
-        dispatch(KeyEvent.KEYCODE_2)
-        dispatch(KeyEvent.KEYCODE_2)
-        composeRule.waitUntilExactlyOneExists(hasText("Camera"), 5_000)
+        launcher.typeDigits("22")
+        launcher.allApps.awaitApp("Camera")
 
-        dispatch(KeyEvent.KEYCODE_STAR)
-        composeRule.waitUntilExactlyOneExists(hasText("Assign to slot", substring = true), 5_000)
+        launcher.press(KeyEvent.KEYCODE_STAR)
+        launcher.appActions.awaitOpen()
 
-        dispatch(KeyEvent.KEYCODE_1)
-        composeRule.waitUntilExactlyOneExists(hasText("1 Empty"), 5_000)
+        launcher.press(KeyEvent.KEYCODE_1)
+        launcher.slotPicker.awaitOption("1 Empty")
 
-        dispatch(KeyEvent.KEYCODE_3)
+        launcher.press(KeyEvent.KEYCODE_3)
 
-        composeRule.waitUntilExactlyOneExists(hasTestTag("tile-0"), 5_000)
-        composeRule.waitUntilExactlyOneExists(hasText("3. Camera"), 5_000)
+        launcher.home.awaitTile()
+        launcher.home.awaitPinned(3, "Camera")
         assertEquals("com.example.camera", slot(2))
 
         // Reopening All apps starts with a cleared query.
-        openAllApps()
-        composeRule.waitUntilExactlyOneExists(hasText("Maps"), 5_000)
+        launcher.allApps.open()
+        launcher.allApps.awaitApp("Maps")
     }
 
     @Test
     fun `removing a pin frees the slot and flips the action back`() {
         onStore(pump) { settings.assignSlot(0, "com.example.camera") }
-        composeRule.waitUntilExactlyOneExists(hasText("1. Camera"), 5_000)
+        launcher.home.awaitPinned(1, "Camera")
 
-        openAllApps()
-        dispatch(KeyEvent.KEYCODE_STAR)
-        composeRule.waitUntilExactlyOneExists(hasText("Remove from slot 1", substring = true), 5_000)
+        launcher.allApps.open()
+        launcher.press(KeyEvent.KEYCODE_STAR)
+        launcher.appActions.awaitRemoveFromSlot(1)
 
-        dispatch(KeyEvent.KEYCODE_2)
+        launcher.press(KeyEvent.KEYCODE_2)
 
-        composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithText("Remove from slot 1", substring = true)
-                .fetchSemanticsNodes()
-                .isEmpty()
-        }
-        dispatch(KeyEvent.KEYCODE_DPAD_UP)
-        composeRule.waitUntilExactlyOneExists(hasText("Assign to slot", substring = true), 5_000)
+        launcher.appActions.awaitNoRemoveFromSlot(1)
+        launcher.press(KeyEvent.KEYCODE_DPAD_UP)
+        launcher.appActions.awaitOpen()
         assertNull(slot(0))
         // Back on the grid the tile is a placeholder again.
-        dispatch(KeyEvent.KEYCODE_BACK)
-        dispatch(KeyEvent.KEYCODE_BACK)
-        composeRule.waitUntilExactlyOneExists(hasText("1. Assign"), 5_000)
+        launcher.press(KeyEvent.KEYCODE_BACK)
+        launcher.press(KeyEvent.KEYCODE_BACK)
+        launcher.home.awaitUnassigned()
     }
 
     @Test
     fun `hiding an app asks first then drops it from all apps and counts it in settings`() {
-        openActions()
+        launcher.appActions.openFromAllApps()
 
         // Row 3 is Hide; the first press only asks.
-        dispatch(KeyEvent.KEYCODE_3)
-        composeRule.waitUntilExactlyOneExists(hasText("Hide?"), 5_000)
-        composeRule.waitUntilExactlyOneExists(
-            hasText(
-                "Camera will be removed from All apps. To bring it back, open Settings, then Hidden apps.",
-            ),
-            5_000,
-        )
+        launcher.press(KeyEvent.KEYCODE_3)
+        launcher.appActions.awaitHideConfirm("Camera")
         assertEquals(emptySet<String>(), onStore(pump) { settings.hidden.first() })
 
         // Cancel leaves the app and the menu alone.
-        composeRule.onNodeWithText("Cancel").performClick()
-        composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithText("Hide?").fetchSemanticsNodes().isEmpty()
-        }
-        composeRule.waitUntilExactlyOneExists(hasText("3 Hide", substring = true), 5_000)
+        launcher.appActions.clickCancel()
+        launcher.appActions.awaitHideConfirmGone()
+        launcher.appActions.awaitHideAction(3)
         assertEquals(emptySet<String>(), onStore(pump) { settings.hidden.first() })
 
         // Confirming row 3 hides it and pops back to All apps. The dialog is its
         // own window, so click its destructive button; its text is the
         // unnumbered "Hide", while row 3 is numbered.
-        dispatch(KeyEvent.KEYCODE_3)
-        composeRule.waitUntilExactlyOneExists(hasText("Hide?"), 5_000)
-        composeRule.onNode(hasText("Hide") and hasAnyAncestor(isDialog())).performClick()
-        composeRule.waitUntilExactlyOneExists(hasText("Type digits to search"), 5_000)
+        launcher.press(KeyEvent.KEYCODE_3)
+        launcher.appActions.awaitHideConfirm("Camera")
+        launcher.appActions.confirmHideDialog()
+        launcher.allApps.awaitSearchPrompt()
         assertEquals(setOf("com.example.camera"), onStore(pump) { settings.hidden.first() })
-        composeRule.onAllNodesWithText("Camera").assertCountEquals(0)
+        launcher.allApps.assertAppAbsent("Camera")
 
-        dispatch(KeyEvent.KEYCODE_BACK)
-        dispatch(KeyEvent.KEYCODE_STAR)
-        composeRule.waitUntilExactlyOneExists(hasText("1 hidden app", substring = true), 5_000)
+        launcher.press(KeyEvent.KEYCODE_BACK)
+        launcher.press(KeyEvent.KEYCODE_STAR)
+        launcher.settings.awaitHiddenAppsSummary(1)
     }
 
     @Test
     fun `unhiding from the hidden screen brings the app back to all apps`() {
         onStore(pump) { settings.hide("com.example.camera") }
 
-        dispatch(KeyEvent.KEYCODE_STAR)
-        dispatch(KeyEvent.KEYCODE_DPAD_DOWN)
-        dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
-        composeRule.waitUntilExactlyOneExists(hasText("Hidden apps"), 5_000)
-        composeRule.waitUntilExactlyOneExists(hasText("1 hidden app", substring = true), 5_000)
-        composeRule.waitUntilExactlyOneExists(hasText("Camera"), 5_000)
+        launcher.press(KeyEvent.KEYCODE_STAR)
+        launcher.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        launcher.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        launcher.hiddenApps.awaitOpen()
+        launcher.hiddenApps.awaitCountSummary(1)
+        launcher.hiddenApps.awaitApp("Camera")
 
-        dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
+        launcher.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
-        composeRule.waitUntilExactlyOneExists(hasText("No hidden apps"), 5_000)
+        launcher.hiddenApps.awaitNoHiddenApps()
         assertEquals(emptySet<String>(), onStore(pump) { settings.hidden.first() })
 
         // Two Backs to leave Settings for the grid, then the list has it again.
-        dispatch(KeyEvent.KEYCODE_BACK)
-        dispatch(KeyEvent.KEYCODE_BACK)
-        composeRule.waitUntilExactlyOneExists(hasTestTag("tile-0"), 5_000)
-        openAllApps()
-        composeRule.waitUntilExactlyOneExists(hasText("Camera"), 5_000)
+        launcher.press(KeyEvent.KEYCODE_BACK)
+        launcher.press(KeyEvent.KEYCODE_BACK)
+        launcher.home.awaitTile()
+        launcher.allApps.open()
+        launcher.allApps.awaitApp("Camera")
     }
 
     @Test
     fun `filtering from the actions menu persists and flips the action`() {
         access.setGranted(true)
-        openActions()
+        launcher.appActions.openFromAllApps()
 
         // Row 4 is Filter notifications; the list re-renders as "Allow".
-        dispatch(KeyEvent.KEYCODE_4)
+        launcher.press(KeyEvent.KEYCODE_4)
 
-        composeRule.waitUntilExactlyOneExists(
-            hasText("Allow notifications", substring = true),
-            5_000,
-        )
+        launcher.appActions.awaitAllowNotificationsAction()
         assertEquals(setOf("com.example.camera"), onStore(pump) { settings.filtered.first() })
     }
 
     @Test
     fun `without notification access filtering is queued and the menu says so`() {
         access.setGranted(false)
-        openActions()
-        composeRule.waitUntilExactlyOneExists(
-            hasText(
-                "Filtering is queued until notification access is granted.",
-                substring = true,
-            ),
-            5_000,
-        )
+        launcher.appActions.openFromAllApps()
+        launcher.appActions.awaitFilterQueuedMessage()
 
         // The caveat takes height from the compact test screen, so row 4's
         // label can be below the fold. Its numbered shortcut still runs it.
-        dispatch(KeyEvent.KEYCODE_4)
+        launcher.press(KeyEvent.KEYCODE_4)
 
-        composeRule.waitUntilExactlyOneExists(
-            hasText("Allow notifications", substring = true),
-            5_000,
-        )
+        launcher.appActions.awaitAllowNotificationsAction()
         assertEquals(setOf("com.example.camera"), onStore(pump) { settings.filtered.first() })
         assertTrue(TestDoubles.appLauncher.launched.isEmpty())
     }
 
     @Test
     fun `renaming writes a custom label that the list and the menu both show`() {
-        openActions()
+        launcher.appActions.openFromAllApps()
 
-        dispatch(KeyEvent.KEYCODE_2)
-        composeRule.waitUntilExactlyOneExists(hasText("Rename app"), 5_000)
-        composeRule.onNode(hasSetTextAction()).performTextReplacement("Photo")
+        launcher.press(KeyEvent.KEYCODE_2)
+        launcher.rename.awaitOpen()
+        launcher.rename.replaceText("Photo")
 
-        composeRule.onNodeWithTag("hint-OK").performClick()
+        launcher.rename.clickSaveHint()
 
         // Back on the actions menu, the row is now "Reset name" and the header
         // subtitle carries the custom name (with the header's two leading
         // spaces, hence the substring).
-        composeRule.waitUntilExactlyOneExists(hasText("Reset name", substring = true), 5_000)
-        composeRule.waitUntilExactlyOneExists(hasText("Photo", substring = true), 5_000)
+        launcher.appActions.awaitResetNameAction()
+        launcher.appActions.awaitSubtitleContains("Photo")
         assertEquals("Photo", labels()["com.example.camera"])
 
-        dispatch(KeyEvent.KEYCODE_BACK)
-        composeRule.waitUntilExactlyOneExists(hasText("Photo"), 5_000)
-        composeRule.onAllNodesWithText("Camera").assertCountEquals(0)
+        launcher.press(KeyEvent.KEYCODE_BACK)
+        launcher.allApps.awaitApp("Photo")
+        launcher.allApps.assertAppAbsent("Camera")
     }
 
     @Test
     fun `a renamed app can be renamed again without resetting first`() {
-        openActions()
+        launcher.appActions.openFromAllApps()
 
-        dispatch(KeyEvent.KEYCODE_2)
-        composeRule.waitUntilExactlyOneExists(hasText("Rename app"), 5_000)
-        composeRule.onNode(hasSetTextAction()).performTextReplacement("Photo")
-        composeRule.onNodeWithTag("hint-OK").performClick()
-        composeRule.waitUntilExactlyOneExists(hasText("Reset name", substring = true), 5_000)
+        launcher.press(KeyEvent.KEYCODE_2)
+        launcher.rename.awaitOpen()
+        launcher.rename.replaceText("Photo")
+        launcher.rename.clickSaveHint()
+        launcher.appActions.awaitResetNameAction()
         assertEquals("Photo", labels()["com.example.camera"])
 
         // Row 2 is still Rename for a custom-labelled app, so a second rename
         // needs no Reset-name detour.
-        dispatch(KeyEvent.KEYCODE_2)
-        composeRule.waitUntilExactlyOneExists(hasText("Rename app"), 5_000)
-        composeRule.onNode(hasSetTextAction()).performTextReplacement("Snap")
-        composeRule.onNodeWithTag("hint-OK").performClick()
+        launcher.press(KeyEvent.KEYCODE_2)
+        launcher.rename.awaitOpen()
+        launcher.rename.replaceText("Snap")
+        launcher.rename.clickSaveHint()
 
-        composeRule.waitUntilExactlyOneExists(hasText("Reset name", substring = true), 5_000)
+        launcher.appActions.awaitResetNameAction()
         assertEquals("Snap", labels()["com.example.camera"])
-        composeRule.waitUntilExactlyOneExists(hasText("Snap", substring = true), 5_000)
+        launcher.appActions.awaitSubtitleContains("Snap")
     }
 
     @Test
     fun `the rename field takes focus on entry so the keypad can type`() {
-        openActions()
-        dispatch(KeyEvent.KEYCODE_2)
-        composeRule.waitUntilExactlyOneExists(hasText("Rename app"), 5_000)
+        launcher.appActions.openFromAllApps()
+        launcher.press(KeyEvent.KEYCODE_2)
+        launcher.rename.awaitOpen()
 
         // The field owns focus the moment the screen opens (family §1 text
         // entry): without it the keypad has nowhere to type and the one
         // text-entry screen in the app is touch-only.
-        composeRule.onNode(hasSetTextAction()).assertIsFocused()
+        launcher.rename.assertFieldFocused()
 
-        // And the focused field really receives the keypad: a digit dispatched
-        // through the pre-IME stage (where TT9 would otherwise consume and
-        // remap it) lands in the field. (The launcher's own digit shortcuts are
-        // gated off while renaming; the candidate text could only gain a "1"
-        // from the field.)
-        val consumed = composeRule.runOnUiThread {
-            composeRule.activity.dispatchKeyPreIme(KeyEvent.KEYCODE_1)
-        }
-        composeRule.waitForIdle()
+        // The pre-IME stage remains distinct from ordinary activity dispatch.
+        val consumed = launcher.dispatchPreIme(KeyEvent.KEYCODE_1)
+        launcher.waitForIdle()
         assertTrue("digit must be consumed before the IME", consumed)
 
-        composeRule.onNode(hasSetTextAction()).assertTextContains("1", substring = true)
+        launcher.rename.assertFieldContains("1", substring = true)
     }
 
     @Test
     fun `the IME Done action on the rename field saves the name`() {
-        openActions()
-        dispatch(KeyEvent.KEYCODE_2)
-        composeRule.waitUntilExactlyOneExists(hasText("Rename app"), 5_000)
+        launcher.appActions.openFromAllApps()
+        launcher.press(KeyEvent.KEYCODE_2)
+        launcher.rename.awaitOpen()
 
-        composeRule.onNode(hasSetTextAction()).performTextReplacement("Photo")
-        // The IME action is the save path, not a click on the save row:
-        // performTextReplacement bypasses the IME, so the Done action has to be
-        // dispatched separately through the field's own semantics.
-        composeRule.onNode(hasSetTextAction()).performImeAction()
+        launcher.rename.replaceText("Photo")
+        // The IME action is the save path, not a click on the save row.
+        launcher.rename.saveWithIme()
 
         // Save popped back to the actions menu, whose rename row has flipped.
-        composeRule.waitUntilExactlyOneExists(hasText("Reset name", substring = true), 5_000)
+        launcher.appActions.awaitResetNameAction()
         assertEquals("Photo", labels()["com.example.camera"])
     }
 
     @Test
     fun `a number shortcut moves the highlight to its row`() {
         access.setGranted(true)
-        openActions()
+        launcher.appActions.openFromAllApps()
 
         // The menu opens with row 1 highlighted.
-        composeRule.onNodeWithText("Assign to slot", substring = true).assertIsSelected()
+        launcher.appActions.assertRowSelected("Assign to slot")
 
         // Row 4 is Filter notifications; running it stays on the menu, so the
         // selection move is still observable after the action has run.
-        dispatch(KeyEvent.KEYCODE_4)
-        composeRule.waitUntilExactlyOneExists(hasText("Allow notifications", substring = true), 5_000)
+        launcher.press(KeyEvent.KEYCODE_4)
+        launcher.appActions.awaitAllowNotificationsAction()
 
-        composeRule.onNodeWithText("Allow notifications", substring = true).assertIsSelected()
+        launcher.appActions.assertRowSelected("Allow notifications")
         // A single highlight, and it is the numbered row's.
-        composeRule.onAllNodes(isSelected()).assertCountEquals(1)
+        launcher.appActions.assertExactlyOneSelectedRow()
     }
 
     @Test
     fun `the keypad belongs to the IME while renaming`() {
-        openActions()
-        dispatch(KeyEvent.KEYCODE_2)
-        composeRule.waitUntilExactlyOneExists(hasText("Rename app"), 5_000)
+        launcher.appActions.openFromAllApps()
+        launcher.press(KeyEvent.KEYCODE_2)
+        launcher.rename.awaitOpen()
 
-        dispatch(KeyEvent.KEYCODE_STAR)
-        dispatch(KeyEvent.KEYCODE_POUND)
-        // Call has no IME action, so the activity consumes it while the
-        // shortcuts are off; falling through only opens the Phone chooser.
-        val callConsumed = composeRule.runOnUiThread {
-            composeRule.activity.dispatchKey(KeyEvent.KEYCODE_CALL)
-        }
+        launcher.press(KeyEvent.KEYCODE_STAR)
+        launcher.press(KeyEvent.KEYCODE_POUND)
+        // Call stays on the regular activity dispatch path at the IME gate.
+        val callConsumed = launcher.pressRaw(KeyEvent.KEYCODE_CALL)
         assertTrue("Call must be consumed at the IME gate", callConsumed)
 
         // Neither launcher shortcut may fire behind the keyboard.
-        composeRule.onNodeWithText("Rename app").assertExists()
-        composeRule.onAllNodesWithText("Type digits to search").assertCountEquals(0)
-        composeRule.onAllNodes(hasText("Default home", substring = true)).assertCountEquals(0)
+        launcher.rename.assertOpen()
+        launcher.allApps.assertSearchPromptAbsent()
+        launcher.settings.assertDefaultHomeAbsent()
         assertTrue(TestDoubles.appLauncher.launched.isEmpty())
     }
 
     @Test
     fun `one Call press while renaming changes nothing and starts nothing`() {
-        openActions()
-        dispatch(KeyEvent.KEYCODE_2)
-        composeRule.waitUntilExactlyOneExists(hasText("Rename app"), 5_000)
+        launcher.appActions.openFromAllApps()
+        launcher.press(KeyEvent.KEYCODE_2)
+        launcher.rename.awaitOpen()
 
-        val (downConsumed, upConsumed) = composeRule.runOnUiThread {
-            val downTime = SystemClock.uptimeMillis()
-            val down = KeyEvent(
-                downTime,
-                downTime,
-                KeyEvent.ACTION_DOWN,
-                KeyEvent.KEYCODE_CALL,
-                0,
-            )
-            val up = KeyEvent(
-                downTime,
-                downTime,
-                KeyEvent.ACTION_UP,
-                KeyEvent.KEYCODE_CALL,
-                0,
-            )
-            val downHandled = composeRule.activity.dispatchKeyEvent(down)
-            val upHandled = composeRule.activity.dispatchKeyEvent(up)
-            downHandled to upHandled
-        }
-        composeRule.waitForIdle()
+        val (downConsumed, upConsumed) = launcher.sendCallDownAndUp()
 
         assertTrue("Call down must be consumed", downConsumed)
         assertTrue("Call up must be consumed", upConsumed)
 
         // One press leaves the rename screen, its field and its focus untouched.
-        composeRule.onNodeWithText("Rename app").assertExists()
-        composeRule.onNode(hasSetTextAction()).assertTextContains("Camera")
-        composeRule.onNode(hasSetTextAction()).assertIsFocused()
+        launcher.rename.assertOpen()
+        launcher.rename.assertFieldContains("Camera")
+        launcher.rename.assertFieldFocused()
 
         // It starts nothing at all: neither the launcher's seam nor the platform.
         assertTrue(TestDoubles.appLauncher.launched.isEmpty())
@@ -527,40 +424,34 @@ class AppActionsFlowTest {
 
     @Test
     fun `uninstall asks first and cancelling launches nothing`() {
-        openActions()
+        launcher.appActions.openFromAllApps()
 
-        dispatch(KeyEvent.KEYCODE_6)
-        composeRule.waitUntilExactlyOneExists(hasText("Uninstall?"), 5_000)
-        composeRule.waitUntilExactlyOneExists(
-            hasText("Camera will be removed from this phone."),
-            5_000,
-        )
+        launcher.press(KeyEvent.KEYCODE_6)
+        launcher.appActions.awaitUninstallConfirm("Camera")
 
-        composeRule.onNodeWithText("Cancel").performClick()
+        launcher.appActions.clickCancel()
 
         // The list scrolled to row 6, so assert on what is on screen: the
         // dialog is gone (its title and button were the other two "Uninstall"
         // nodes) and the menu underneath is still there.
-        composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithText("Uninstall?").fetchSemanticsNodes().isEmpty()
-        }
-        composeRule.waitUntilExactlyOneExists(hasText("App actions"), 5_000)
-        composeRule.onAllNodes(hasText("Uninstall", substring = true)).assertCountEquals(1)
+        launcher.appActions.awaitUninstallConfirmGone()
+        launcher.appActions.awaitMenuHeader()
+        launcher.appActions.assertSingleUninstallAction()
         assertTrue(TestDoubles.appLauncher.launched.isEmpty())
     }
 
     @Test
     fun `confirming the uninstall launches the package delete intent`() {
-        openActions()
+        launcher.appActions.openFromAllApps()
 
-        dispatch(KeyEvent.KEYCODE_6)
-        composeRule.waitUntilExactlyOneExists(hasText("Uninstall?"), 5_000)
+        launcher.press(KeyEvent.KEYCODE_6)
+        launcher.appActions.awaitUninstallConfirm()
 
         // The dialog is its own window, so the activity's key path cannot reach
         // it under Robolectric; click the destructive button instead.
-        composeRule.onNode(hasText("Uninstall") and hasAnyAncestor(isDialog())).performClick()
+        launcher.appActions.confirmUninstallDialog()
 
-        composeRule.waitUntil(5_000) { TestDoubles.appLauncher.launched.isNotEmpty() }
+        launcher.awaitAppLaunch()
         assertEquals(Intent.ACTION_DELETE, TestDoubles.appLauncher.launched.single().action)
         assertEquals(
             "package:com.example.camera",
@@ -571,23 +462,23 @@ class AppActionsFlowTest {
     @Test
     fun `a custom label shows on the grid tile`() {
         onStore(pump) { settings.assignSlot(0, "com.example.camera") }
-        openAllApps()
-        dispatch(KeyEvent.KEYCODE_STAR)
-        composeRule.waitUntilExactlyOneExists(hasText("Remove from slot 1", substring = true), 5_000)
+        launcher.allApps.open()
+        launcher.press(KeyEvent.KEYCODE_STAR)
+        launcher.appActions.awaitRemoveFromSlot(1)
 
-        dispatch(KeyEvent.KEYCODE_3)
-        composeRule.waitUntilExactlyOneExists(hasText("Rename app"), 5_000)
-        composeRule.onNode(hasSetTextAction()).performTextReplacement("Photo")
-        composeRule.onNodeWithTag("hint-OK").performClick()
-        composeRule.waitUntilExactlyOneExists(hasText("Reset name", substring = true), 5_000)
+        launcher.press(KeyEvent.KEYCODE_3)
+        launcher.rename.awaitOpen()
+        launcher.rename.replaceText("Photo")
+        launcher.rename.clickSaveHint()
+        launcher.appActions.awaitResetNameAction()
 
-        dispatch(KeyEvent.KEYCODE_BACK)
-        composeRule.waitUntilExactlyOneExists(hasText("Type digits to search"), 5_000)
-        dispatch(KeyEvent.KEYCODE_BACK)
+        launcher.press(KeyEvent.KEYCODE_BACK)
+        launcher.allApps.awaitSearchPrompt()
+        launcher.press(KeyEvent.KEYCODE_BACK)
 
         // The tile carries the custom label and the installed name is gone.
-        composeRule.waitUntilExactlyOneExists(hasText("1. Photo"), 5_000)
-        composeRule.onAllNodesWithText("1. Camera").assertCountEquals(0)
+        launcher.home.awaitPinned(1, "Photo")
+        launcher.home.assertPinnedAbsent(1, "Camera")
     }
 
     @Test
@@ -595,13 +486,13 @@ class AppActionsFlowTest {
         access.setGranted(true)
         onStore(pump) { settings.filter("com.example.camera") }
 
-        openActions()
-        composeRule.waitUntilExactlyOneExists(hasText("Allow notifications", substring = true), 5_000)
+        launcher.appActions.openFromAllApps()
+        launcher.appActions.awaitAllowNotificationsAction()
 
         // Row 4 is Allow notifications.
-        dispatch(KeyEvent.KEYCODE_4)
+        launcher.press(KeyEvent.KEYCODE_4)
 
-        composeRule.waitUntilExactlyOneExists(hasText("Filter notifications", substring = true), 5_000)
+        launcher.appActions.awaitFilterNotificationsAction()
         assertEquals(emptySet<String>(), onStore(pump) { settings.filtered.first() })
     }
 
@@ -612,48 +503,48 @@ class AppActionsFlowTest {
             .filterNot { it.packageName == "com.example.camera" }
         TestDoubles.packageSource.notifyChange()
 
-        dispatch(KeyEvent.KEYCODE_STAR)
-        dispatch(KeyEvent.KEYCODE_DPAD_DOWN)
-        dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
-        composeRule.waitUntilExactlyOneExists(hasText("Hidden apps"), 5_000)
+        launcher.press(KeyEvent.KEYCODE_STAR)
+        launcher.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        launcher.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        launcher.hiddenApps.awaitOpen()
 
-        composeRule.waitUntilExactlyOneExists(hasText("No hidden apps"), 5_000)
+        launcher.hiddenApps.awaitNoHiddenApps()
         assertEquals(setOf("com.example.camera"), onStore(pump) { settings.hidden.first() })
     }
 
     @Test
     fun `the rename screen prefills the installed label in the field and header`() {
-        openActions()
-        dispatch(KeyEvent.KEYCODE_2)
-        composeRule.waitUntilExactlyOneExists(hasText("Rename app"), 5_000)
+        launcher.appActions.openFromAllApps()
+        launcher.press(KeyEvent.KEYCODE_2)
+        launcher.rename.awaitOpen()
 
         // The field is prefilled and the header's subtitle shows the installed
         // name, so the user edits from what exists rather than a blank field.
-        composeRule.onNode(hasSetTextAction()).assertTextContains("Camera")
+        launcher.rename.assertFieldContains("Camera")
         // The header subtitle carries two leading spaces (ScreenHeader), so it
         // is its own node; waiting for it pins the header half too.
-        composeRule.waitUntilExactlyOneExists(hasText("  Camera"), 5_000)
+        launcher.rename.awaitHeaderSubtitle("Camera")
     }
 
     @Test
     fun `the rename field caps a long name at 24 characters`() {
-        openActions()
-        dispatch(KeyEvent.KEYCODE_2)
-        composeRule.waitUntilExactlyOneExists(hasText("Rename app"), 5_000)
+        launcher.appActions.openFromAllApps()
+        launcher.press(KeyEvent.KEYCODE_2)
+        launcher.rename.awaitOpen()
 
-        composeRule.onNode(hasSetTextAction()).performTextReplacement("A".repeat(30))
+        launcher.rename.replaceText("A".repeat(30))
 
         // The field holds exactly the cap, so no 25th character was written.
-        composeRule.onNode(hasSetTextAction()).assertTextContains("A".repeat(24))
+        launcher.rename.assertFieldContains("A".repeat(24))
     }
 
     @Test
     fun `a launch that fails is reported on the all-apps list`() {
         TestDoubles.appLauncher.succeed = false
 
-        openAllApps()
-        dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
+        launcher.allApps.open()
+        launcher.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
-        composeRule.waitUntilExactlyOneExists(hasText("Couldn't open Camera"), 5_000)
+        launcher.allApps.awaitLaunchFailure("Camera")
     }
 }

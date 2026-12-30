@@ -1,16 +1,13 @@
 package com.crowleysimon.launcher
 
-import android.content.Intent
 import android.view.KeyEvent
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
-import com.crowleysimon.launcher.apps.AppEntry
 import com.crowleysimon.launcher.testing.FakeNotificationAccess
 import com.crowleysimon.launcher.testing.TestDoubles
-import com.crowleysimon.launcher.testing.dispatchKey
+import com.crowleysimon.launcher.testing.robots.HomeActivityRobot
+import com.crowleysimon.launcher.testing.robots.testApp
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -41,7 +38,7 @@ class HintBarPinnedFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    val launcher = HomeActivityRobot()
 
     init {
         TestDoubles.notificationAccess = FakeNotificationAccess(initialGranted = true)
@@ -50,9 +47,9 @@ class HintBarPinnedFlowTest {
     @Before
     fun setUp() {
         hiltRule.inject()
-        TestDoubles.packageSource.entries = listOf(app(CAMERA, "Camera"))
+        TestDoubles.packageSource.entries = listOf(testApp(CAMERA, "Camera"))
         TestDoubles.packageSource.notifyChange()
-        composeRule.waitUntilExactlyOneExists(hasText("1. Assign"), 5_000)
+        launcher.home.awaitUnassigned()
     }
 
     @After
@@ -60,24 +57,10 @@ class HintBarPinnedFlowTest {
         TestDoubles.reset()
     }
 
-    private fun app(packageName: String, label: String) = AppEntry(
-        packageName = packageName,
-        activityName = "$packageName.Main",
-        label = label,
-        versionCode = 1L,
-        isSystem = false,
-        launchIntent = Intent().setClassName(packageName, "$packageName.Main"),
-    )
-
-    private fun dispatch(keyCode: Int) {
-        composeRule.runOnUiThread { composeRule.activity.dispatchKey(keyCode) }
-        composeRule.waitForIdle()
-    }
-
     /** The last hint's bottom sits within a bar's padding of the root bottom. */
     private fun assertPinned(lastHintLabel: String) {
-        val root = composeRule.onRoot().getUnclippedBoundsInRoot()
-        val hint = composeRule.onNodeWithText(lastHintLabel).getUnclippedBoundsInRoot()
+        val root = launcher.composeRule.onRoot().getUnclippedBoundsInRoot()
+        val hint = launcher.composeRule.onNodeWithText(lastHintLabel).getUnclippedBoundsInRoot()
         val gap = (root.bottom - hint.bottom).value
         assertTrue(
             "'$lastHintLabel' ends ${"%.0f".format(gap)}dp above the root bottom " +
@@ -93,30 +76,26 @@ class HintBarPinnedFlowTest {
 
     @Test
     fun `all apps pins its hint bar`() {
-        dispatch(KeyEvent.KEYCODE_POUND)
-        composeRule.waitUntilExactlyOneExists(hasText("Type digits to search"), 5_000)
+        launcher.allApps.open()
         assertPinned("Actions")
     }
 
     @Test
     fun `settings pins its hint bar on adjustable rows`() {
-        dispatch(KeyEvent.KEYCODE_STAR)
-        composeRule.waitUntilExactlyOneExists(hasText("Settings"), 5_000)
-        repeat(4) { dispatch(KeyEvent.KEYCODE_DPAD_DOWN) }
-        composeRule.waitUntilExactlyOneExists(hasText("Change"), 5_000)
+        launcher.settings.open()
+        repeat(4) { launcher.press(KeyEvent.KEYCODE_DPAD_DOWN) }
+        launcher.settings.awaitChangeHint()
         assertPinned("Change")
     }
 
     @Test
     fun `rename pins its hint bar`() {
-        dispatch(KeyEvent.KEYCODE_POUND)
-        dispatch(KeyEvent.KEYCODE_STAR)
-        composeRule.waitUntilExactlyOneExists(hasText("Assign to slot", substring = true), 5_000)
-        dispatch(KeyEvent.KEYCODE_2)
-        composeRule.waitUntilExactlyOneExists(hasText("Rename app"), 5_000)
+        launcher.appActions.openFromAllApps()
+        launcher.press(KeyEvent.KEYCODE_2)
+        launcher.rename.awaitOpen()
         // The field opens on the app's name, so Back is the IME's erase key
         // and the bar's last label is Erase.
-        composeRule.waitUntilExactlyOneExists(hasText("Erase"), 5_000)
+        launcher.rename.awaitEraseHint()
         assertPinned("Erase")
     }
 

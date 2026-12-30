@@ -1,15 +1,13 @@
 package com.crowleysimon.launcher
 
-import android.content.Intent
 import android.view.KeyEvent
-import com.crowleysimon.launcher.apps.AppEntry
 import com.crowleysimon.launcher.notifications.FilteredNotification
 import com.crowleysimon.launcher.settings.SettingsStore
 import com.crowleysimon.launcher.testing.FakeNotificationAccess
 import com.crowleysimon.launcher.testing.TestDoubles
 import com.crowleysimon.launcher.testing.onStore
-import com.crowleysimon.launcher.testing.robots.LauncherAppRobot
-import com.crowleysimon.launcher.testing.robots.notifications.LauncherNotificationRobot
+import com.crowleysimon.launcher.testing.robots.HomeActivityRobot
+import com.crowleysimon.launcher.testing.robots.testApp
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -32,9 +30,7 @@ class NotificationFilterFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val launcherApp = LauncherAppRobot()
-
-    private val notifications = LauncherNotificationRobot(launcherApp)
+    val launcher = HomeActivityRobot()
 
     @Inject
     lateinit var settings: SettingsStore
@@ -43,12 +39,14 @@ class NotificationFilterFlowTest {
         TestDoubles.notificationAccess = it
     }
 
+    private val pump = { launcher.waitForIdle() }
+
     @Before
     fun setUp() {
         hiltRule.inject()
-        TestDoubles.packageSource.entries = listOf(app("com.a.chat", "Chat"))
+        TestDoubles.packageSource.entries = listOf(testApp("com.a.chat", "Chat"))
         TestDoubles.packageSource.notifyChange()
-        notifications.waitForIdle()
+        launcher.waitForIdle()
     }
 
     @After
@@ -56,83 +54,74 @@ class NotificationFilterFlowTest {
         TestDoubles.reset()
     }
 
-    private fun app(packageName: String, label: String) = AppEntry(
-        packageName = packageName,
-        activityName = "$packageName.Main",
-        label = label,
-        versionCode = 1L,
-        isSystem = false,
-        launchIntent = Intent().setClassName(packageName, "$packageName.Main"),
-    )
-
     @Test
     fun `settings shows the filter value and the filter screen toggles an app`() {
         access.setGranted(true)
-        notifications.pressHardwareKey(KeyEvent.KEYCODE_STAR)
-        notifications.awaitText("Notification filter", substring = true)
-        notifications.awaitText("Off")
+        launcher.press(KeyEvent.KEYCODE_STAR)
+        launcher.settings.awaitRow("Notification filter", substring = true)
+        launcher.settings.awaitNotificationFilterSummary("Off")
 
-        notifications.openFilterScreenFromSettings()
-        notifications.awaitText("Granted")
+        launcher.notificationFilter.openFromSettings()
+        launcher.notificationFilter.awaitAccessStatus("Granted")
 
-        notifications.pressHardwareKey(KeyEvent.KEYCODE_DPAD_DOWN)
-        notifications.pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)
-        notifications.awaitText("Filtered")
+        launcher.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        launcher.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        launcher.notificationFilter.awaitAppFiltered("Chat")
 
-        notifications.pressHardwareKey(KeyEvent.KEYCODE_BACK)
-        notifications.awaitText("1 app")
+        launcher.press(KeyEvent.KEYCODE_BACK)
+        launcher.settings.awaitNotificationFilterSummary("1 app")
     }
 
     @Test
     fun `typing the digits for a late app leaves it as the only result and OK toggles it`() {
-        val zulu = app(ZULU, "Zulu")
+        val zulu = testApp(ZULU, "Zulu")
         TestDoubles.packageSource.entries = (1..37).map { index ->
             val suffix = index.toString().padStart(2, '0')
-            app("com.fake.app$suffix", "App $suffix")
+            testApp("com.fake.app$suffix", "App $suffix")
         } + zulu
         TestDoubles.packageSource.notifyChange()
-        notifications.waitForIdle()
+        launcher.waitForIdle()
 
-        notifications.pressHardwareKey(KeyEvent.KEYCODE_STAR)
-        notifications.openFilterScreenFromSettings()
-        notifications.awaitText("App 01")
+        launcher.press(KeyEvent.KEYCODE_STAR)
+        launcher.notificationFilter.openFromSettings()
+        launcher.notificationFilter.awaitApp("App 01")
 
         // "Zulu" is 9858 on T9 and sorts after all 37 App NN rows.
-        for (digit in "9858") notifications.pressHardwareKey(KeyEvent.KEYCODE_0 + (digit - '0'))
+        launcher.typeDigits("9858")
 
-        notifications.awaitText("9858")
-        notifications.assertTextCount("Zulu", expected = 1)
-        notifications.assertTextCount("App 01", expected = 0)
-        notifications.assertTextCount("Allowed", expected = 0)
-        notifications.assertTextExists("1 app", substring = true)
+        launcher.notificationFilter.awaitQuery("9858")
+        launcher.notificationFilter.assertSingleApp("Zulu")
+        launcher.notificationFilter.assertAppAbsent("App 01")
+        launcher.notificationFilter.assertNoAllowedRows()
+        launcher.notificationFilter.awaitResultCount(1)
         // The access row stays above the search results, not filtered away.
-        notifications.assertTextExists("Notification access")
+        launcher.notificationFilter.assertOpen()
 
         // The late app is now the focused result, so OK toggles it.
-        notifications.pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)
-        notifications.awaitText("Filtered")
+        launcher.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        launcher.notificationFilter.awaitAppFiltered("Zulu")
         assertEquals(
             setOf(ZULU),
-            onStore({ notifications.waitForIdle() }) { settings.filtered.first() },
+            onStore(pump) { settings.filtered.first() },
         )
     }
 
     @Test
     fun `without access the settings row says so and the filter screen offers the grant`() {
-        notifications.pressHardwareKey(KeyEvent.KEYCODE_STAR)
-        notifications.awaitText("Access needed")
+        launcher.press(KeyEvent.KEYCODE_STAR)
+        launcher.settings.awaitNotificationFilterSummary("Access needed")
 
-        notifications.openFilterScreenFromSettings()
-        notifications.awaitText("Needed")
+        launcher.notificationFilter.openFromSettings()
+        launcher.notificationFilter.awaitAccessStatus("Needed")
     }
 
     @Test
     fun `the access row opens the system grant screen`() {
-        notifications.pressHardwareKey(KeyEvent.KEYCODE_STAR)
-        notifications.openFilterScreenFromSettings()
-        notifications.pressHardwareKey(KeyEvent.KEYCODE_DPAD_CENTER)
+        launcher.press(KeyEvent.KEYCODE_STAR)
+        launcher.notificationFilter.openFromSettings()
+        launcher.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
-        notifications.waitUntil(5_000) { TestDoubles.appLauncher.launched.isNotEmpty() }
+        launcher.awaitAppLaunch()
         assertEquals(
             FakeNotificationAccess.REQUEST_ACTION,
             TestDoubles.appLauncher.launched.first().action,
@@ -141,20 +130,20 @@ class NotificationFilterFlowTest {
 
     @Test
     fun `granting access flips the settings value`() {
-        notifications.pressHardwareKey(KeyEvent.KEYCODE_STAR)
-        notifications.awaitText("Access needed")
+        launcher.press(KeyEvent.KEYCODE_STAR)
+        launcher.settings.awaitNotificationFilterSummary("Access needed")
 
         access.setGranted(true)
-        notifications.awaitText("Off")
+        launcher.settings.awaitNotificationFilterSummary("Off")
     }
 
     @Test
     fun `0 opens the log and the hint is absent when empty`() {
         access.setGranted(true)
-        notifications.assertTextAbsent("Filtered (0)")
+        launcher.notificationLog.assertBadgeAbsent(0)
 
-        notifications.pressHardwareKey(KeyEvent.KEYCODE_0)
-        notifications.awaitText("No filtered notifications")
+        launcher.press(KeyEvent.KEYCODE_0)
+        launcher.notificationLog.awaitNoFilteredNotifications()
     }
 
     @Test
@@ -162,21 +151,21 @@ class NotificationFilterFlowTest {
         TestDoubles.notificationLog.seed(
             FilteredNotification("k", "com.a.chat", "Ada", "Lunch?", 1L),
         )
-        notifications.awaitText("Filtered (1)")
+        launcher.notificationLog.awaitBadge(1)
 
-        notifications.clickText("Filtered (1)")
-        notifications.awaitText("Ada")
+        launcher.notificationLog.clickBadge(1)
+        launcher.notificationLog.awaitEntry("Ada")
     }
 
     @Test
     fun `starOnAnEmptyLogDoesNothingAndOnANonEmptyLogAsks`() {
         access.setGranted(true)
-        notifications.pressHardwareKey(KeyEvent.KEYCODE_0)
-        notifications.awaitText("No filtered notifications")
+        launcher.press(KeyEvent.KEYCODE_0)
+        launcher.notificationLog.awaitNoFilteredNotifications()
 
-        notifications.pressHardwareKey(KeyEvent.KEYCODE_STAR)
+        launcher.press(KeyEvent.KEYCODE_STAR)
 
-        notifications.assertTextAbsent("Clear notifications?")
+        launcher.notificationLog.assertClearConfirmAbsent()
 
         // Positive control: the same key on a NON-empty log DOES open the
         // confirm, so the absence above is "nothing to clear" rather than a dead
@@ -185,11 +174,11 @@ class NotificationFilterFlowTest {
         TestDoubles.notificationLog.seed(
             FilteredNotification("k", "com.a.chat", "Ada", "Lunch?", 1L),
         )
-        notifications.awaitText("Ada")
+        launcher.notificationLog.awaitEntry("Ada")
 
-        notifications.pressHardwareKey(KeyEvent.KEYCODE_STAR)
+        launcher.press(KeyEvent.KEYCODE_STAR)
 
-        notifications.awaitText("Clear notifications?")
+        launcher.notificationLog.awaitClearConfirm()
     }
 
     @Test
@@ -198,26 +187,26 @@ class NotificationFilterFlowTest {
         TestDoubles.notificationLog.seed(
             FilteredNotification("k", "com.a.chat", "Ada", "Lunch?", 1L),
         )
-        notifications.awaitText("Filtered (1)")
-        notifications.pressHardwareKey(KeyEvent.KEYCODE_0)
-        notifications.awaitText("Ada")
+        launcher.notificationLog.awaitBadge(1)
+        launcher.press(KeyEvent.KEYCODE_0)
+        launcher.notificationLog.awaitEntry("Ada")
 
-        notifications.pressHardwareKey(KeyEvent.KEYCODE_STAR)
-        notifications.awaitText("Clear notifications?")
+        launcher.press(KeyEvent.KEYCODE_STAR)
+        launcher.notificationLog.awaitClearConfirm()
 
         // Cancel dismisses without clearing. The dialog is its own window, so
         // activity.dispatchKeyEvent cannot reach it in Robolectric; click it.
-        notifications.clickText("Cancel")
-        notifications.awaitTextGone("Clear notifications?")
-        notifications.awaitText("Ada")
+        launcher.notificationLog.clickCancel()
+        launcher.notificationLog.awaitClearConfirmGone()
+        launcher.notificationLog.awaitEntry("Ada")
 
         // Re-open and confirm with the destructive button (the HintBar also says Clear).
-        notifications.pressHardwareKey(KeyEvent.KEYCODE_STAR)
-        notifications.awaitText("Clear notifications?")
-        notifications.clickDialogButton("Clear")
+        launcher.press(KeyEvent.KEYCODE_STAR)
+        launcher.notificationLog.awaitClearConfirm()
+        launcher.notificationLog.confirmClearDialog()
 
-        notifications.awaitText("No filtered notifications")
-        notifications.assertTextAbsent("Ada")
+        launcher.notificationLog.awaitNoFilteredNotifications()
+        launcher.notificationLog.assertEntryAbsent("Ada")
     }
 
     private companion object {

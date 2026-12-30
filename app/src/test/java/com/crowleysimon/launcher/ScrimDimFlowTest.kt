@@ -2,11 +2,18 @@ package com.crowleysimon.launcher
 
 import android.content.Intent
 import android.view.KeyEvent
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.core.view.WindowCompat
 import com.crowleysimon.launcher.apps.AppEntry
 import com.crowleysimon.launcher.settings.SettingsStore
 import com.crowleysimon.launcher.testing.TestDoubles
+import com.crowleysimon.launcher.testing.dispatchKey
 import com.crowleysimon.launcher.testing.onStore
-import com.crowleysimon.launcher.testing.robots.ScrimDimFlowRobot
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -43,19 +50,19 @@ class ScrimDimFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val scrimRobot = ScrimDimFlowRobot()
+    val composeRule = createAndroidComposeRule<MainActivity>()
 
     @Inject
     lateinit var settings: SettingsStore
 
-    private val pump = scrimRobot.pump
+    private val pump = { composeRule.waitForIdle() }
 
     @Before
     fun setUp() {
         hiltRule.inject()
         TestDoubles.packageSource.entries = listOf(app("com.example.camera", "Camera"))
         TestDoubles.packageSource.notifyChange()
-        scrimRobot.awaitTile()
+        composeRule.waitUntilExactlyOneExists(hasTestTag("tile-0"), 5_000)
     }
 
     @After
@@ -72,22 +79,48 @@ class ScrimDimFlowTest {
         launchIntent = Intent().setClassName(packageName, "$packageName.Main"),
     )
 
-    private fun scrimPixel() = scrimRobot.scrimPixel()
+    /**
+     * A pixel in Home's empty side margin, below the status-bar scrim, as
+     * rendered by the real activity. The status-bar strip has its own minimum
+     * scrim, and the centre is covered by the middle tile's label plate, so
+     * neither can measure the wallpaper dim.
+     */
+    private fun scrimPixel() = composeRule
+        .onNodeWithTag("home-scrim")
+        .captureToImage()
+        .toPixelMap()
+        .let { map -> map[2, map.height / 2] }
 
-    private fun clockAreaPixel() = scrimRobot.clockAreaPixel()
+    /**
+     * Where the system clock sits, as rendered by the Home window. Robolectric
+     * does not draw the system bars themselves, so this proves the scrim the
+     * icons sit on rather than the icons' glyphs.
+     */
+    private fun clockAreaPixel() = composeRule
+        .onNodeWithTag("home-scrim")
+        .captureToImage()
+        .toPixelMap()
+        .let { map -> map[8, 8] }
 
-    private fun statusBarUsesDarkIcons(): Boolean = scrimRobot.statusBarUsesDarkIcons()
+    private fun statusBarUsesDarkIcons(): Boolean =
+        WindowCompat.getInsetsController(
+            composeRule.activity.window,
+            composeRule.activity.window.decorView,
+        ).isAppearanceLightStatusBars
 
-    private fun dispatch(keyCode: Int) = scrimRobot.dispatch(keyCode)
+    private fun dispatch(keyCode: Int) {
+        composeRule.runOnUiThread { composeRule.activity.dispatchKey(keyCode) }
+        composeRule.waitForIdle()
+    }
 
     @Test
     fun `the stored wallpaper dim reaches the scrim alpha`() {
         onStore(pump) { settings.setWallpaperDim(0f) }
-        scrimRobot.idle()
+        composeRule.waitForIdle()
         val clear = scrimPixel()
 
         onStore(pump) { settings.setWallpaperDim(0.85f) }
-        scrimRobot.idle()
+        composeRule.waitForIdle()
         val dimmed = scrimPixel()
 
         // The captured scrim is black; its alpha is the stored dim, on the nose.
@@ -102,7 +135,7 @@ class ScrimDimFlowTest {
         // when the rest of the wallpaper is barely dimmed.
         for (dim in listOf(0f, 0.55f, 0.85f)) {
             onStore(pump) { settings.setWallpaperDim(dim) }
-            scrimRobot.idle()
+            composeRule.waitForIdle()
 
             assertFalse(
                 "a Home background at $dim dim must use light status-bar icons",
@@ -111,7 +144,7 @@ class ScrimDimFlowTest {
         }
 
         onStore(pump) { settings.setWallpaperDim(0.85f) }
-        scrimRobot.idle()
+        composeRule.waitForIdle()
         val scrim = scrimPixel()
         val clockArea = clockAreaPixel()
         assertEquals(
@@ -124,8 +157,8 @@ class ScrimDimFlowTest {
         // An empty Home grid makes * go straight to Settings; the opaque light
         // surface there must restore the theme's dark status-bar icons.
         dispatch(KeyEvent.KEYCODE_STAR)
-        scrimRobot.awaitText("Default home", substring = true)
-        scrimRobot.awaitDarkStatusBarIcons()
+        composeRule.waitUntilExactlyOneExists(hasText("Default home", substring = true), 5_000)
+        composeRule.waitUntil(5_000) { statusBarUsesDarkIcons() }
         assertTrue(
             "Settings keeps the light theme's dark status-bar icons",
             statusBarUsesDarkIcons(),

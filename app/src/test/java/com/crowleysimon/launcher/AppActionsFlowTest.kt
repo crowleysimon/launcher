@@ -4,12 +4,12 @@ import android.app.Application
 import android.content.Intent
 import android.view.KeyEvent
 import androidx.test.core.app.ApplicationProvider
-import com.crowleysimon.launcher.apps.AppEntry
 import com.crowleysimon.launcher.settings.SettingsStore
 import com.crowleysimon.launcher.testing.FakeNotificationAccess
 import com.crowleysimon.launcher.testing.TestDoubles
 import com.crowleysimon.launcher.testing.onStore
-import com.crowleysimon.launcher.testing.robots.actions.AppActionsFlowRobot
+import com.crowleysimon.launcher.testing.robots.HomeActivityRobot
+import com.crowleysimon.launcher.testing.robots.testApp
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -49,45 +49,29 @@ class AppActionsFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val appActions = AppActionsFlowRobot()
+    val launcher = HomeActivityRobot()
 
     @Inject
     lateinit var settings: SettingsStore
 
+    private val pump = { launcher.waitForIdle() }
+
     @Before
     fun setUp() {
         hiltRule.inject()
-        appActions.installApps(
-            listOf(
-                app("com.example.camera", "Camera"),
-                app("com.example.launcher", "Launcher"),
-                app("com.example.maps", "Maps"),
-            ),
+        TestDoubles.packageSource.entries = listOf(
+            testApp("com.example.camera", "Camera"),
+            testApp("com.example.launcher", "Launcher"),
+            testApp("com.example.maps", "Maps"),
         )
+        TestDoubles.packageSource.notifyChange()
+        launcher.home.awaitTile()
     }
 
     @After
     fun tearDown() {
         TestDoubles.reset()
     }
-
-    private fun app(packageName: String, label: String) = AppEntry(
-        packageName = packageName,
-        activityName = "$packageName.Main",
-        label = label,
-        versionCode = 1L,
-        isSystem = false,
-        launchIntent = Intent().setClassName(packageName, "$packageName.Main"),
-    )
-
-    /** Keeps the Robolectric looper turning while the store is read. */
-    private val pump = { appActions.waitForIdle() }
-
-    private fun dispatch(keyCode: Int) = appActions.press(keyCode)
-
-    private fun openAllApps() = appActions.openAllApps()
-
-    private fun openActions() = appActions.openActions()
 
     private fun slot(index: Int): String? = onStore(pump) { settings.slots.first()[index] }
 
@@ -96,17 +80,16 @@ class AppActionsFlowTest {
     @Test
     fun `an app assigned through the UI lands in the real store and on the grid`() {
         // OK on the empty first slot opens the assign flow for slot 1.
-        dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
-        appActions.awaitText("Slot 1 · Choose an app")
+        launcher.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        launcher.slotPicker.awaitSlot(1)
 
-        dispatch(KeyEvent.KEYCODE_2)
-        dispatch(KeyEvent.KEYCODE_2)
-        appActions.awaitText("Camera")
+        launcher.typeDigits("22")
+        launcher.allApps.awaitApp("Camera")
 
-        dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
+        launcher.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
-        appActions.awaitTag("tile-0")
-        appActions.awaitText("1. Camera")
+        launcher.home.awaitTile()
+        launcher.home.awaitPinned(1, "Camera")
         assertEquals("com.example.camera", slot(0))
         assertNull(slot(1))
     }
@@ -118,19 +101,19 @@ class AppActionsFlowTest {
             settings.assignSlot(2, "com.example.maps")
         }
 
-        openActions()
-        dispatch(KeyEvent.KEYCODE_1)
-        appActions.awaitText("1 Launcher")
+        launcher.appActions.openFromAllApps()
+        launcher.press(KeyEvent.KEYCODE_1)
+        launcher.slotPicker.awaitOption("1 Launcher")
 
         // Walk every row: each Down scrolls the next numbered row into view, so
         // the absence of a tenth row and the occupant labels are both pinned.
-        dispatch(KeyEvent.KEYCODE_DPAD_DOWN)
-        appActions.awaitText("2 Empty")
-        dispatch(KeyEvent.KEYCODE_DPAD_DOWN)
-        appActions.awaitText("3 Maps")
+        launcher.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        launcher.slotPicker.awaitOption("2 Empty")
+        launcher.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        launcher.slotPicker.awaitOption("3 Maps")
         for (number in 4..9) {
-            dispatch(KeyEvent.KEYCODE_DPAD_DOWN)
-            appActions.awaitText("$number Empty")
+            launcher.press(KeyEvent.KEYCODE_DPAD_DOWN)
+            launcher.slotPicker.awaitOption("$number Empty")
         }
 
         // Looking at the list assigned nothing.
@@ -141,11 +124,11 @@ class AppActionsFlowTest {
     @Test
     fun `a stored pin is read back and launches on its digit`() {
         onStore(pump) { settings.assignSlot(3, "com.example.maps") }
-        appActions.awaitText("4. Maps")
+        launcher.home.awaitPinned(4, "Maps")
 
-        dispatch(KeyEvent.KEYCODE_4)
+        launcher.press(KeyEvent.KEYCODE_4)
 
-        appActions.awaitAppLaunch()
+        launcher.awaitAppLaunch()
         assertEquals(
             "com.example.maps",
             TestDoubles.appLauncher.launched.single().component?.packageName,
@@ -154,287 +137,281 @@ class AppActionsFlowTest {
 
     @Test
     fun `the slot picker assigns the numbered slot and lands back in all apps`() {
-        openActions()
+        launcher.appActions.openFromAllApps()
 
-        dispatch(KeyEvent.KEYCODE_1)
-        appActions.awaitText("1 Empty")
+        launcher.press(KeyEvent.KEYCODE_1)
+        launcher.slotPicker.awaitOption("1 Empty")
         // The picker's subtitle names the app it is about to assign.
-        appActions.awaitText("Camera", substring = true)
+        launcher.slotPicker.awaitAppSubtitle("Camera")
 
-        dispatch(KeyEvent.KEYCODE_3)
+        launcher.press(KeyEvent.KEYCODE_3)
 
-        appActions.awaitText("All apps")
+        launcher.allApps.awaitHeader()
         assertEquals("com.example.camera", slot(2))
         // The row in All apps now carries the slot badge, and only that row
         // does: the row node merges the label and the badge into one node.
-        appActions.assertRowHasLabelAndBadge("Camera", "3")
+        launcher.allApps.assertRowHasLabelAndBadge("Camera", "3")
     }
 
     @Test
     fun `the slot picker exits to home and clears the query when opened from assign mode`() {
         // OK on the empty first slot opens All apps in assign mode for slot 1.
-        dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
-        appActions.awaitText("Slot 1 · Choose an app")
+        launcher.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        launcher.slotPicker.awaitSlot(1)
 
-        dispatch(KeyEvent.KEYCODE_2)
-        dispatch(KeyEvent.KEYCODE_2)
-        appActions.awaitText("Camera")
+        launcher.typeDigits("22")
+        launcher.allApps.awaitApp("Camera")
 
-        dispatch(KeyEvent.KEYCODE_STAR)
-        appActions.awaitText("Assign to slot", substring = true)
+        launcher.press(KeyEvent.KEYCODE_STAR)
+        launcher.appActions.awaitOpen()
 
-        dispatch(KeyEvent.KEYCODE_1)
-        appActions.awaitText("1 Empty")
+        launcher.press(KeyEvent.KEYCODE_1)
+        launcher.slotPicker.awaitOption("1 Empty")
 
-        dispatch(KeyEvent.KEYCODE_3)
+        launcher.press(KeyEvent.KEYCODE_3)
 
-        appActions.awaitTag("tile-0")
-        appActions.awaitText("3. Camera")
+        launcher.home.awaitTile()
+        launcher.home.awaitPinned(3, "Camera")
         assertEquals("com.example.camera", slot(2))
 
         // Reopening All apps starts with a cleared query.
-        openAllApps()
-        appActions.awaitText("Maps")
+        launcher.allApps.open()
+        launcher.allApps.awaitApp("Maps")
     }
 
     @Test
     fun `removing a pin frees the slot and flips the action back`() {
         onStore(pump) { settings.assignSlot(0, "com.example.camera") }
-        appActions.awaitText("1. Camera")
+        launcher.home.awaitPinned(1, "Camera")
 
-        openAllApps()
-        dispatch(KeyEvent.KEYCODE_STAR)
-        appActions.awaitText("Remove from slot 1", substring = true)
+        launcher.allApps.open()
+        launcher.press(KeyEvent.KEYCODE_STAR)
+        launcher.appActions.awaitRemoveFromSlot(1)
 
-        dispatch(KeyEvent.KEYCODE_2)
+        launcher.press(KeyEvent.KEYCODE_2)
 
-        appActions.awaitNoText("Remove from slot 1", substring = true)
-        dispatch(KeyEvent.KEYCODE_DPAD_UP)
-        appActions.awaitText("Assign to slot", substring = true)
+        launcher.appActions.awaitNoRemoveFromSlot(1)
+        launcher.press(KeyEvent.KEYCODE_DPAD_UP)
+        launcher.appActions.awaitOpen()
         assertNull(slot(0))
         // Back on the grid the tile is a placeholder again.
-        dispatch(KeyEvent.KEYCODE_BACK)
-        dispatch(KeyEvent.KEYCODE_BACK)
-        appActions.awaitText("1. Assign")
+        launcher.press(KeyEvent.KEYCODE_BACK)
+        launcher.press(KeyEvent.KEYCODE_BACK)
+        launcher.home.awaitUnassigned()
     }
 
     @Test
     fun `hiding an app asks first then drops it from all apps and counts it in settings`() {
-        openActions()
+        launcher.appActions.openFromAllApps()
 
         // Row 3 is Hide; the first press only asks.
-        dispatch(KeyEvent.KEYCODE_3)
-        appActions.awaitText("Hide?")
-        appActions.awaitText(
-            "Camera will be removed from All apps. To bring it back, open Settings, then Hidden apps.",
-        )
+        launcher.press(KeyEvent.KEYCODE_3)
+        launcher.appActions.awaitHideConfirm("Camera")
         assertEquals(emptySet<String>(), onStore(pump) { settings.hidden.first() })
 
         // Cancel leaves the app and the menu alone.
-        appActions.clickText("Cancel")
-        appActions.awaitNoText("Hide?")
-        appActions.awaitText("3 Hide", substring = true)
+        launcher.appActions.clickCancel()
+        launcher.appActions.awaitHideConfirmGone()
+        launcher.appActions.awaitHideAction(3)
         assertEquals(emptySet<String>(), onStore(pump) { settings.hidden.first() })
 
         // Confirming row 3 hides it and pops back to All apps. The dialog is its
         // own window, so click its destructive button; its text is the
         // unnumbered "Hide", while row 3 is numbered.
-        dispatch(KeyEvent.KEYCODE_3)
-        appActions.awaitText("Hide?")
-        appActions.clickDialogAction("Hide")
-        appActions.awaitText("Type digits to search")
+        launcher.press(KeyEvent.KEYCODE_3)
+        launcher.appActions.awaitHideConfirm("Camera")
+        launcher.appActions.confirmHideDialog()
+        launcher.allApps.awaitSearchPrompt()
         assertEquals(setOf("com.example.camera"), onStore(pump) { settings.hidden.first() })
-        appActions.assertTextCount("Camera", 0)
+        launcher.allApps.assertAppAbsent("Camera")
 
-        dispatch(KeyEvent.KEYCODE_BACK)
-        dispatch(KeyEvent.KEYCODE_STAR)
-        appActions.awaitText("1 hidden app", substring = true)
+        launcher.press(KeyEvent.KEYCODE_BACK)
+        launcher.press(KeyEvent.KEYCODE_STAR)
+        launcher.settings.awaitHiddenAppsSummary(1)
     }
 
     @Test
     fun `unhiding from the hidden screen brings the app back to all apps`() {
         onStore(pump) { settings.hide("com.example.camera") }
 
-        dispatch(KeyEvent.KEYCODE_STAR)
-        dispatch(KeyEvent.KEYCODE_DPAD_DOWN)
-        dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
-        appActions.awaitText("Hidden apps")
-        appActions.awaitText("1 hidden app", substring = true)
-        appActions.awaitText("Camera")
+        launcher.press(KeyEvent.KEYCODE_STAR)
+        launcher.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        launcher.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        launcher.hiddenApps.awaitOpen()
+        launcher.hiddenApps.awaitCountSummary(1)
+        launcher.hiddenApps.awaitApp("Camera")
 
-        dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
+        launcher.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
-        appActions.awaitText("No hidden apps")
+        launcher.hiddenApps.awaitNoHiddenApps()
         assertEquals(emptySet<String>(), onStore(pump) { settings.hidden.first() })
 
         // Two Backs to leave Settings for the grid, then the list has it again.
-        dispatch(KeyEvent.KEYCODE_BACK)
-        dispatch(KeyEvent.KEYCODE_BACK)
-        appActions.awaitTag("tile-0")
-        openAllApps()
-        appActions.awaitText("Camera")
+        launcher.press(KeyEvent.KEYCODE_BACK)
+        launcher.press(KeyEvent.KEYCODE_BACK)
+        launcher.home.awaitTile()
+        launcher.allApps.open()
+        launcher.allApps.awaitApp("Camera")
     }
 
     @Test
     fun `filtering from the actions menu persists and flips the action`() {
         access.setGranted(true)
-        openActions()
+        launcher.appActions.openFromAllApps()
 
         // Row 4 is Filter notifications; the list re-renders as "Allow".
-        dispatch(KeyEvent.KEYCODE_4)
+        launcher.press(KeyEvent.KEYCODE_4)
 
-        appActions.awaitText("Allow notifications", substring = true)
+        launcher.appActions.awaitAllowNotificationsAction()
         assertEquals(setOf("com.example.camera"), onStore(pump) { settings.filtered.first() })
     }
 
     @Test
     fun `without notification access filtering is queued and the menu says so`() {
         access.setGranted(false)
-        openActions()
-        appActions.awaitText(
-            "Filtering is queued until notification access is granted.",
-            substring = true,
-        )
+        launcher.appActions.openFromAllApps()
+        launcher.appActions.awaitFilterQueuedMessage()
 
         // The caveat takes height from the compact test screen, so row 4's
         // label can be below the fold. Its numbered shortcut still runs it.
-        dispatch(KeyEvent.KEYCODE_4)
+        launcher.press(KeyEvent.KEYCODE_4)
 
-        appActions.awaitText("Allow notifications", substring = true)
+        launcher.appActions.awaitAllowNotificationsAction()
         assertEquals(setOf("com.example.camera"), onStore(pump) { settings.filtered.first() })
         assertTrue(TestDoubles.appLauncher.launched.isEmpty())
     }
 
     @Test
     fun `renaming writes a custom label that the list and the menu both show`() {
-        openActions()
+        launcher.appActions.openFromAllApps()
 
-        dispatch(KeyEvent.KEYCODE_2)
-        appActions.awaitText("Rename app")
-        appActions.replaceRenameText("Photo")
+        launcher.press(KeyEvent.KEYCODE_2)
+        launcher.rename.awaitOpen()
+        launcher.rename.replaceText("Photo")
 
-        appActions.clickSaveHint()
+        launcher.rename.clickSaveHint()
 
         // Back on the actions menu, the row is now "Reset name" and the header
         // subtitle carries the custom name (with the header's two leading
         // spaces, hence the substring).
-        appActions.awaitText("Reset name", substring = true)
-        appActions.awaitText("Photo", substring = true)
+        launcher.appActions.awaitResetNameAction()
+        launcher.appActions.awaitSubtitleContains("Photo")
         assertEquals("Photo", labels()["com.example.camera"])
 
-        dispatch(KeyEvent.KEYCODE_BACK)
-        appActions.awaitText("Photo")
-        appActions.assertTextCount("Camera", 0)
+        launcher.press(KeyEvent.KEYCODE_BACK)
+        launcher.allApps.awaitApp("Photo")
+        launcher.allApps.assertAppAbsent("Camera")
     }
 
     @Test
     fun `a renamed app can be renamed again without resetting first`() {
-        openActions()
+        launcher.appActions.openFromAllApps()
 
-        dispatch(KeyEvent.KEYCODE_2)
-        appActions.awaitText("Rename app")
-        appActions.replaceRenameText("Photo")
-        appActions.clickSaveHint()
-        appActions.awaitText("Reset name", substring = true)
+        launcher.press(KeyEvent.KEYCODE_2)
+        launcher.rename.awaitOpen()
+        launcher.rename.replaceText("Photo")
+        launcher.rename.clickSaveHint()
+        launcher.appActions.awaitResetNameAction()
         assertEquals("Photo", labels()["com.example.camera"])
 
         // Row 2 is still Rename for a custom-labelled app, so a second rename
         // needs no Reset-name detour.
-        dispatch(KeyEvent.KEYCODE_2)
-        appActions.awaitText("Rename app")
-        appActions.replaceRenameText("Snap")
-        appActions.clickSaveHint()
+        launcher.press(KeyEvent.KEYCODE_2)
+        launcher.rename.awaitOpen()
+        launcher.rename.replaceText("Snap")
+        launcher.rename.clickSaveHint()
 
-        appActions.awaitText("Reset name", substring = true)
+        launcher.appActions.awaitResetNameAction()
         assertEquals("Snap", labels()["com.example.camera"])
-        appActions.awaitText("Snap", substring = true)
+        launcher.appActions.awaitSubtitleContains("Snap")
     }
 
     @Test
     fun `the rename field takes focus on entry so the keypad can type`() {
-        openActions()
-        dispatch(KeyEvent.KEYCODE_2)
-        appActions.awaitText("Rename app")
+        launcher.appActions.openFromAllApps()
+        launcher.press(KeyEvent.KEYCODE_2)
+        launcher.rename.awaitOpen()
 
         // The field owns focus the moment the screen opens (family §1 text
         // entry): without it the keypad has nowhere to type and the one
         // text-entry screen in the app is touch-only.
-        appActions.assertRenameFieldFocused()
+        launcher.rename.assertFieldFocused()
 
         // The pre-IME stage remains distinct from ordinary activity dispatch.
-        val consumed = appActions.sendPreImeDigitOne()
+        val consumed = launcher.dispatchPreIme(KeyEvent.KEYCODE_1)
+        launcher.waitForIdle()
         assertTrue("digit must be consumed before the IME", consumed)
 
-        appActions.assertRenameFieldContains("1", substring = true)
+        launcher.rename.assertFieldContains("1", substring = true)
     }
 
     @Test
     fun `the IME Done action on the rename field saves the name`() {
-        openActions()
-        dispatch(KeyEvent.KEYCODE_2)
-        appActions.awaitText("Rename app")
+        launcher.appActions.openFromAllApps()
+        launcher.press(KeyEvent.KEYCODE_2)
+        launcher.rename.awaitOpen()
 
-        appActions.replaceRenameText("Photo")
+        launcher.rename.replaceText("Photo")
         // The IME action is the save path, not a click on the save row.
-        appActions.saveRenameWithIme()
+        launcher.rename.saveWithIme()
 
         // Save popped back to the actions menu, whose rename row has flipped.
-        appActions.awaitText("Reset name", substring = true)
+        launcher.appActions.awaitResetNameAction()
         assertEquals("Photo", labels()["com.example.camera"])
     }
 
     @Test
     fun `a number shortcut moves the highlight to its row`() {
         access.setGranted(true)
-        openActions()
+        launcher.appActions.openFromAllApps()
 
         // The menu opens with row 1 highlighted.
-        appActions.assertRowSelected("Assign to slot", substring = true)
+        launcher.appActions.assertRowSelected("Assign to slot")
 
         // Row 4 is Filter notifications; running it stays on the menu, so the
         // selection move is still observable after the action has run.
-        dispatch(KeyEvent.KEYCODE_4)
-        appActions.awaitText("Allow notifications", substring = true)
+        launcher.press(KeyEvent.KEYCODE_4)
+        launcher.appActions.awaitAllowNotificationsAction()
 
-        appActions.assertRowSelected("Allow notifications", substring = true)
+        launcher.appActions.assertRowSelected("Allow notifications")
         // A single highlight, and it is the numbered row's.
-        appActions.assertExactlyOneSelectedRow()
+        launcher.appActions.assertExactlyOneSelectedRow()
     }
 
     @Test
     fun `the keypad belongs to the IME while renaming`() {
-        openActions()
-        dispatch(KeyEvent.KEYCODE_2)
-        appActions.awaitText("Rename app")
+        launcher.appActions.openFromAllApps()
+        launcher.press(KeyEvent.KEYCODE_2)
+        launcher.rename.awaitOpen()
 
-        dispatch(KeyEvent.KEYCODE_STAR)
-        dispatch(KeyEvent.KEYCODE_POUND)
+        launcher.press(KeyEvent.KEYCODE_STAR)
+        launcher.press(KeyEvent.KEYCODE_POUND)
         // Call stays on the regular activity dispatch path at the IME gate.
-        val callConsumed = appActions.sendCallAtImeGate()
+        val callConsumed = launcher.pressRaw(KeyEvent.KEYCODE_CALL)
         assertTrue("Call must be consumed at the IME gate", callConsumed)
 
         // Neither launcher shortcut may fire behind the keyboard.
-        appActions.assertTextExists("Rename app")
-        appActions.assertTextCount("Type digits to search", 0)
-        appActions.assertAllTextCount("Default home", 0, substring = true)
+        launcher.rename.assertOpen()
+        launcher.allApps.assertSearchPromptAbsent()
+        launcher.settings.assertDefaultHomeAbsent()
         assertTrue(TestDoubles.appLauncher.launched.isEmpty())
     }
 
     @Test
     fun `one Call press while renaming changes nothing and starts nothing`() {
-        openActions()
-        dispatch(KeyEvent.KEYCODE_2)
-        appActions.awaitText("Rename app")
+        launcher.appActions.openFromAllApps()
+        launcher.press(KeyEvent.KEYCODE_2)
+        launcher.rename.awaitOpen()
 
-        val (downConsumed, upConsumed) = appActions.sendCallDownAndUp()
+        val (downConsumed, upConsumed) = launcher.sendCallDownAndUp()
 
         assertTrue("Call down must be consumed", downConsumed)
         assertTrue("Call up must be consumed", upConsumed)
 
         // One press leaves the rename screen, its field and its focus untouched.
-        appActions.assertTextExists("Rename app")
-        appActions.assertRenameFieldContains("Camera")
-        appActions.assertRenameFieldFocused()
+        launcher.rename.assertOpen()
+        launcher.rename.assertFieldContains("Camera")
+        launcher.rename.assertFieldFocused()
 
         // It starts nothing at all: neither the launcher's seam nor the platform.
         assertTrue(TestDoubles.appLauncher.launched.isEmpty())
@@ -447,35 +424,34 @@ class AppActionsFlowTest {
 
     @Test
     fun `uninstall asks first and cancelling launches nothing`() {
-        openActions()
+        launcher.appActions.openFromAllApps()
 
-        dispatch(KeyEvent.KEYCODE_6)
-        appActions.awaitText("Uninstall?")
-        appActions.awaitText("Camera will be removed from this phone.")
+        launcher.press(KeyEvent.KEYCODE_6)
+        launcher.appActions.awaitUninstallConfirm("Camera")
 
-        appActions.clickText("Cancel")
+        launcher.appActions.clickCancel()
 
         // The list scrolled to row 6, so assert on what is on screen: the
         // dialog is gone (its title and button were the other two "Uninstall"
         // nodes) and the menu underneath is still there.
-        appActions.awaitNoText("Uninstall?")
-        appActions.awaitText("App actions")
-        appActions.assertAllTextCount("Uninstall", 1, substring = true)
+        launcher.appActions.awaitUninstallConfirmGone()
+        launcher.appActions.awaitMenuHeader()
+        launcher.appActions.assertSingleUninstallAction()
         assertTrue(TestDoubles.appLauncher.launched.isEmpty())
     }
 
     @Test
     fun `confirming the uninstall launches the package delete intent`() {
-        openActions()
+        launcher.appActions.openFromAllApps()
 
-        dispatch(KeyEvent.KEYCODE_6)
-        appActions.awaitText("Uninstall?")
+        launcher.press(KeyEvent.KEYCODE_6)
+        launcher.appActions.awaitUninstallConfirm()
 
         // The dialog is its own window, so the activity's key path cannot reach
         // it under Robolectric; click the destructive button instead.
-        appActions.clickDialogAction("Uninstall")
+        launcher.appActions.confirmUninstallDialog()
 
-        appActions.awaitAppLaunch()
+        launcher.awaitAppLaunch()
         assertEquals(Intent.ACTION_DELETE, TestDoubles.appLauncher.launched.single().action)
         assertEquals(
             "package:com.example.camera",
@@ -486,23 +462,23 @@ class AppActionsFlowTest {
     @Test
     fun `a custom label shows on the grid tile`() {
         onStore(pump) { settings.assignSlot(0, "com.example.camera") }
-        openAllApps()
-        dispatch(KeyEvent.KEYCODE_STAR)
-        appActions.awaitText("Remove from slot 1", substring = true)
+        launcher.allApps.open()
+        launcher.press(KeyEvent.KEYCODE_STAR)
+        launcher.appActions.awaitRemoveFromSlot(1)
 
-        dispatch(KeyEvent.KEYCODE_3)
-        appActions.awaitText("Rename app")
-        appActions.replaceRenameText("Photo")
-        appActions.clickSaveHint()
-        appActions.awaitText("Reset name", substring = true)
+        launcher.press(KeyEvent.KEYCODE_3)
+        launcher.rename.awaitOpen()
+        launcher.rename.replaceText("Photo")
+        launcher.rename.clickSaveHint()
+        launcher.appActions.awaitResetNameAction()
 
-        dispatch(KeyEvent.KEYCODE_BACK)
-        appActions.awaitText("Type digits to search")
-        dispatch(KeyEvent.KEYCODE_BACK)
+        launcher.press(KeyEvent.KEYCODE_BACK)
+        launcher.allApps.awaitSearchPrompt()
+        launcher.press(KeyEvent.KEYCODE_BACK)
 
         // The tile carries the custom label and the installed name is gone.
-        appActions.awaitText("1. Photo")
-        appActions.assertTextCount("1. Camera", 0)
+        launcher.home.awaitPinned(1, "Photo")
+        launcher.home.assertPinnedAbsent(1, "Camera")
     }
 
     @Test
@@ -510,13 +486,13 @@ class AppActionsFlowTest {
         access.setGranted(true)
         onStore(pump) { settings.filter("com.example.camera") }
 
-        openActions()
-        appActions.awaitText("Allow notifications", substring = true)
+        launcher.appActions.openFromAllApps()
+        launcher.appActions.awaitAllowNotificationsAction()
 
         // Row 4 is Allow notifications.
-        dispatch(KeyEvent.KEYCODE_4)
+        launcher.press(KeyEvent.KEYCODE_4)
 
-        appActions.awaitText("Filter notifications", substring = true)
+        launcher.appActions.awaitFilterNotificationsAction()
         assertEquals(emptySet<String>(), onStore(pump) { settings.filtered.first() })
     }
 
@@ -527,48 +503,48 @@ class AppActionsFlowTest {
             .filterNot { it.packageName == "com.example.camera" }
         TestDoubles.packageSource.notifyChange()
 
-        dispatch(KeyEvent.KEYCODE_STAR)
-        dispatch(KeyEvent.KEYCODE_DPAD_DOWN)
-        dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
-        appActions.awaitText("Hidden apps")
+        launcher.press(KeyEvent.KEYCODE_STAR)
+        launcher.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        launcher.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        launcher.hiddenApps.awaitOpen()
 
-        appActions.awaitText("No hidden apps")
+        launcher.hiddenApps.awaitNoHiddenApps()
         assertEquals(setOf("com.example.camera"), onStore(pump) { settings.hidden.first() })
     }
 
     @Test
     fun `the rename screen prefills the installed label in the field and header`() {
-        openActions()
-        dispatch(KeyEvent.KEYCODE_2)
-        appActions.awaitText("Rename app")
+        launcher.appActions.openFromAllApps()
+        launcher.press(KeyEvent.KEYCODE_2)
+        launcher.rename.awaitOpen()
 
         // The field is prefilled and the header's subtitle shows the installed
         // name, so the user edits from what exists rather than a blank field.
-        appActions.assertRenameFieldContains("Camera")
+        launcher.rename.assertFieldContains("Camera")
         // The header subtitle carries two leading spaces (ScreenHeader), so it
         // is its own node; waiting for it pins the header half too.
-        appActions.awaitText("  Camera")
+        launcher.rename.awaitHeaderSubtitle("Camera")
     }
 
     @Test
     fun `the rename field caps a long name at 24 characters`() {
-        openActions()
-        dispatch(KeyEvent.KEYCODE_2)
-        appActions.awaitText("Rename app")
+        launcher.appActions.openFromAllApps()
+        launcher.press(KeyEvent.KEYCODE_2)
+        launcher.rename.awaitOpen()
 
-        appActions.replaceRenameText("A".repeat(30))
+        launcher.rename.replaceText("A".repeat(30))
 
         // The field holds exactly the cap, so no 25th character was written.
-        appActions.assertRenameFieldContains("A".repeat(24))
+        launcher.rename.assertFieldContains("A".repeat(24))
     }
 
     @Test
     fun `a launch that fails is reported on the all-apps list`() {
         TestDoubles.appLauncher.succeed = false
 
-        openAllApps()
-        dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
+        launcher.allApps.open()
+        launcher.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
-        appActions.awaitText("Couldn't open Camera")
+        launcher.allApps.awaitLaunchFailure("Camera")
     }
 }

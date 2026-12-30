@@ -10,14 +10,13 @@ import android.content.pm.ResolveInfo
 import android.provider.Settings
 import android.view.KeyEvent
 import androidx.test.core.app.ApplicationProvider
-import com.crowleysimon.launcher.apps.AppEntry
 import com.crowleysimon.launcher.notifications.FilteredNotificationListenerService
 import com.crowleysimon.launcher.testing.RealAppLauncherRule
 import com.crowleysimon.launcher.testing.RealHomeRoleRule
 import com.crowleysimon.launcher.testing.RealNotificationAccessRule
 import com.crowleysimon.launcher.testing.TestDoubles
-import com.crowleysimon.launcher.testing.robots.LauncherAppRobot
-import com.crowleysimon.launcher.testing.robots.role.RealGrantsRobot
+import com.crowleysimon.launcher.testing.robots.HomeActivityRobot
+import com.crowleysimon.launcher.testing.robots.testApp
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -59,31 +58,20 @@ class RealGrantsFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 4)
-    val composeRule = LauncherAppRobot()
-
-    private val grants = RealGrantsRobot(composeRule)
+    val launcher = HomeActivityRobot()
 
     @Before
     fun setUp() {
         hiltRule.inject()
-        TestDoubles.packageSource.entries = listOf(app("com.example.camera", "Camera"))
+        TestDoubles.packageSource.entries = listOf(testApp("com.example.camera", "Camera"))
         TestDoubles.packageSource.notifyChange()
-        grants.awaitGrid()
+        launcher.home.awaitTile()
     }
 
     @After
     fun tearDown() {
         TestDoubles.reset()
     }
-
-    private fun app(packageName: String, label: String) = AppEntry(
-        packageName = packageName,
-        activityName = "$packageName.Main",
-        label = label,
-        versionCode = 1L,
-        isSystem = false,
-        launchIntent = Intent().setClassName(packageName, "$packageName.Main"),
-    )
 
     private fun application() = ApplicationProvider.getApplicationContext<Application>()
 
@@ -112,18 +100,13 @@ class RealGrantsFlowTest {
         // has one; register it so the first branch is the one under test.
         addResolver(Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS))
 
-        grants.dispatch(KeyEvent.KEYCODE_STAR)
-        grants.awaitDefaultHomeSettings()
-        // Rows: 0 default home, 1 hidden, 2 notification filter.
-        grants.dispatch(KeyEvent.KEYCODE_DPAD_DOWN)
-        grants.dispatch(KeyEvent.KEYCODE_DPAD_DOWN)
-        grants.dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
-        grants.awaitNotificationAccess()
+        launcher.settings.openToDefaultHome()
+        launcher.notificationFilter.openFromSettings()
 
         // The access row is the first row and owns the initial selection.
-        grants.dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
+        launcher.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
-        val started = grants.awaitStartedIntent()
+        val started = launcher.awaitStartedIntent()
         assertEquals(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS, started.action)
         assertEquals(
             listenerComponent().flattenToString(),
@@ -135,12 +118,12 @@ class RealGrantsFlowTest {
     fun `the log Grant hint opens the real notification-access screen`() {
         addResolver(Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS))
 
-        grants.dispatch(KeyEvent.KEYCODE_0)
-        grants.awaitText("Grant notification access", substring = true)
+        launcher.press(KeyEvent.KEYCODE_0)
+        launcher.notificationLog.awaitAccessPrompt()
 
-        grants.clickGrant()
+        launcher.notificationLog.clickGrantHint()
 
-        val started = grants.awaitStartedIntent()
+        val started = launcher.awaitStartedIntent()
         assertEquals(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS, started.action)
         assertEquals(
             listenerComponent().flattenToString(),
@@ -150,28 +133,28 @@ class RealGrantsFlowTest {
 
     @Test
     fun `a notification-access grant made while backgrounded is re-read on resume`() {
-        grants.dispatch(KeyEvent.KEYCODE_STAR)
+        launcher.press(KeyEvent.KEYCODE_STAR)
         // The real NotificationManager read: no grant yet, so the row says so.
-        grants.awaitText("Access needed")
+        launcher.settings.awaitNotificationFilterSummary("Access needed")
 
         shadowOf(notificationManager())
             .setNotificationListenerAccessGranted(listenerComponent(), true)
-        grants.resumeFromBackground()
+        launcher.backgroundAndResume()
 
         // Granted and nothing filtered: the same row flips to "Off", and only
         // the real on-resume refresh could have produced it.
-        grants.awaitText("Off")
+        launcher.settings.awaitNotificationFilterSummary("Off")
     }
 
     @Test
     fun `a home-role change made while backgrounded is re-read on resume`() {
-        grants.dispatch(KeyEvent.KEYCODE_STAR)
+        launcher.press(KeyEvent.KEYCODE_STAR)
         // The real RoleManager read: the rule held the role, so row 1 says Yes.
-        grants.awaitText("Yes")
+        launcher.settings.awaitDefaultHomeYes()
 
         shadowOf(roleManager()).removeHeldRole(RoleManager.ROLE_HOME)
-        grants.resumeFromBackground()
+        launcher.backgroundAndResume()
 
-        grants.awaitText("Not set")
+        launcher.settings.awaitDefaultHomeNotSet()
     }
 }

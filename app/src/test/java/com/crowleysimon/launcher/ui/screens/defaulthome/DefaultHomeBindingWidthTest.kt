@@ -1,14 +1,25 @@
 package com.crowleysimon.launcher.ui.screens.defaulthome
 
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import com.crowleysimon.launcher.settings.HintBarStyle
 import com.crowleysimon.launcher.testing.FakeAppLauncher
 import com.crowleysimon.launcher.testing.FakeHomeRole
 import com.crowleysimon.launcher.testing.MainDispatcherRule
-import com.crowleysimon.launcher.testing.robots.ScreenTestHarness
-import com.crowleysimon.launcher.testing.robots.defaulthome.DefaultHomeScreenRobot
+import com.crowleysimon.family.ui.components.LocalFamilyHintBarStyle
 import com.crowleysimon.launcher.ui.nav.AppController
 import com.crowleysimon.launcher.ui.nav.Navigator
 import com.crowleysimon.launcher.ui.nav.Screen
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -27,9 +38,7 @@ import org.robolectric.annotation.Config
 @Config(qualifiers = "w200dp-h320dp")
 class DefaultHomeBindingWidthTest {
     @get:Rule val mainRule = MainDispatcherRule()
-    @get:Rule val compose = ScreenTestHarness()
-
-    private val screen = DefaultHomeScreenRobot(compose)
+    @get:Rule val compose = createComposeRule()
 
     private val role = FakeHomeRole()
     private val launcher = FakeAppLauncher()
@@ -38,25 +47,45 @@ class DefaultHomeBindingWidthTest {
         val viewModel = DefaultHomeViewModel(role = role, launcher = launcher)
         val navigator = Navigator().apply { push(Screen.DefaultHome) }
         val controller = AppController(navigator)
-        screen.show(viewModel, navigator, controller)
+        compose.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(LocalFamilyHintBarStyle provides HintBarStyle.DEFAULT.toFamily()) {
+                    DefaultHomeScreen(
+                        navigator = navigator,
+                        controller = controller,
+                        viewModel = viewModel,
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
     }
 
     @Test
     fun fitsAt200x320() {
         setContent()
 
-        screen.assertManualRouteInsideRootAt200x320()
+        val root = compose.onRoot().getUnclippedBoundsInRoot()
+        val manualRoute = compose.onNodeWithText("Settings › Home app")
+            .getUnclippedBoundsInRoot()
+        assertTrue(
+            "the manual route $manualRoute must stay inside the root $root at 200 x 320 dp",
+            manualRoute.left >= root.left &&
+                manualRoute.top >= root.top &&
+                manualRoute.right <= root.right &&
+                manualRoute.bottom <= root.bottom,
+        )
 
-        screen.assertTextSelected("Choose home app")
+        compose.onNodeWithText("Choose home app").assertIsSelected()
 
-        screen.pressDown()
-        screen.assertTextSelected("Not now")
+        compose.onRoot().performKeyInput { pressKey(Key.DirectionDown) }
+        compose.onNodeWithText("Not now").assertIsSelected()
 
-        screen.pressUp()
-        screen.assertTextSelected("Choose home app")
+        compose.onRoot().performKeyInput { pressKey(Key.DirectionUp) }
+        compose.onNodeWithText("Choose home app").assertIsSelected()
 
-        screen.pressCenter()
-        screen.waitForIdle()
+        compose.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
+        compose.waitForIdle()
 
         assertEquals(1, role.requestCount)
         assertEquals(FakeHomeRole.REQUEST_ACTION, launcher.launched.single().action)

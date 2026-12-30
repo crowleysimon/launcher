@@ -5,13 +5,14 @@ import com.crowleysimon.launcher.notifications.FilteredNotification
 import com.crowleysimon.launcher.settings.SettingsStore
 import com.crowleysimon.launcher.testing.FakeNotificationAccess
 import com.crowleysimon.launcher.testing.TestDoubles
-import com.crowleysimon.launcher.testing.robots.LauncherAppRobot
-import com.crowleysimon.launcher.testing.robots.homeactivity.HomeActivityRobot
-import com.crowleysimon.launcher.testing.robots.homeactivity.testApp
+import com.crowleysimon.launcher.testing.onStore
+import com.crowleysimon.launcher.testing.robots.HomeActivityRobot
+import com.crowleysimon.launcher.testing.robots.testApp
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
 import javax.inject.Inject
+import kotlinx.coroutines.flow.first
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -34,12 +35,12 @@ class TouchPathFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val app = LauncherAppRobot()
+    val launcher = HomeActivityRobot()
 
     @Inject
     lateinit var settings: SettingsStore
 
-    private val launcher = HomeActivityRobot(app)
+    private val pump = { launcher.waitForIdle() }
 
     init {
         TestDoubles.notificationAccess = FakeNotificationAccess(initialGranted = true)
@@ -48,10 +49,11 @@ class TouchPathFlowTest {
     @Before
     fun setUp() {
         hiltRule.inject()
-        launcher.givenApps(
+        TestDoubles.packageSource.entries = listOf(
             testApp(CAMERA, "Camera"),
             testApp(MAPS, "Maps"),
         )
+        TestDoubles.packageSource.notifyChange()
         launcher.home.awaitUnassigned()
     }
 
@@ -62,12 +64,12 @@ class TouchPathFlowTest {
 
     @Test
     fun `tapping a filled home tile launches it`() {
-        launcher.store.assignSlot(settings, 0, CAMERA)
+        onStore(pump) { settings.assignSlot(0, CAMERA) }
         launcher.home.awaitPinned(1, "Camera")
 
         launcher.home.clickTile(0)
 
-        launcher.waitUntil(5_000) { TestDoubles.appLauncher.launched.isNotEmpty() }
+        launcher.awaitAppLaunch()
         assertEquals(CAMERA, TestDoubles.appLauncher.launched.single().component?.packageName)
     }
 
@@ -77,7 +79,7 @@ class TouchPathFlowTest {
 
         launcher.allApps.clickRow("Camera")
 
-        launcher.waitUntil(5_000) { TestDoubles.appLauncher.launched.isNotEmpty() }
+        launcher.awaitAppLaunch()
         assertEquals(CAMERA, TestDoubles.appLauncher.launched.single().component?.packageName)
     }
 
@@ -101,12 +103,12 @@ class TouchPathFlowTest {
         launcher.slotPicker.clickOption("2 Empty")
 
         launcher.allApps.awaitSearchPrompt()
-        assertEquals(CAMERA, launcher.store.slot(settings, 1))
+        assertEquals(CAMERA, onStore(pump) { settings.slots.first()[1] })
     }
 
     @Test
     fun `tapping a hidden row unhides the app`() {
-        launcher.store.hide(settings, CAMERA)
+        onStore(pump) { settings.hide(CAMERA) }
 
         launcher.press(KeyEvent.KEYCODE_STAR)
         launcher.press(KeyEvent.KEYCODE_2)
@@ -115,7 +117,7 @@ class TouchPathFlowTest {
         launcher.hiddenApps.clickRow("Camera")
 
         launcher.hiddenApps.awaitNoHiddenApps()
-        assertEquals(emptySet<String>(), launcher.store.hidden(settings))
+        assertEquals(emptySet<String>(), onStore(pump) { settings.hidden.first() })
     }
 
     @Test
@@ -126,11 +128,11 @@ class TouchPathFlowTest {
         launcher.notificationLog.awaitBadge(1)
 
         launcher.press(KeyEvent.KEYCODE_0)
-        launcher.notificationLog.awaitSender("Ada")
+        launcher.notificationLog.awaitEntry("Ada")
 
-        launcher.notificationLog.clickSender("Ada")
+        launcher.notificationLog.clickEntry("Ada")
 
-        launcher.waitUntil(5_000) { TestDoubles.appLauncher.launched.isNotEmpty() }
+        launcher.awaitAppLaunch()
         assertEquals(CAMERA, TestDoubles.appLauncher.launched.single().component?.packageName)
         launcher.notificationLog.awaitNoFilteredNotifications()
     }

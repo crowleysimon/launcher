@@ -5,9 +5,10 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
 import android.content.pm.ResolveInfo
+import android.view.KeyEvent
 import androidx.test.core.app.ApplicationProvider
 import com.crowleysimon.launcher.testing.RealPackageSourceRule
-import com.crowleysimon.launcher.testing.robots.storage.PackageBroadcastFlowRobot
+import com.crowleysimon.launcher.testing.robots.HomeActivityRobot
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -50,7 +51,7 @@ class PackageBroadcastFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 2)
-    val composeRule = PackageBroadcastFlowRobot()
+    val launcher = HomeActivityRobot()
 
     private fun context(): Context = ApplicationProvider.getApplicationContext()
 
@@ -72,7 +73,7 @@ class PackageBroadcastFlowTest {
 
     private fun sendBroadcast(action: String) {
         context().sendBroadcast(Intent(action))
-        composeRule.waitForIdle()
+        launcher.waitForIdle()
     }
 
     @Before
@@ -81,9 +82,9 @@ class PackageBroadcastFlowTest {
         // The launcher is always in the shadow PackageManager (it is the app under
         // test) and the real source filters its own package out, so an empty
         // catalogue at the start is the honest baseline.
-        composeRule.openAllApps()
-        composeRule.assertTextAbsent(context().packageName)
-        composeRule.closeAllApps()
+        launcher.allApps.open()
+        launcher.allApps.assertAppAbsent(context().packageName)
+        launcher.press(KeyEvent.KEYCODE_BACK)
     }
 
     @Test
@@ -92,10 +93,10 @@ class PackageBroadcastFlowTest {
 
         sendBroadcast(Intent.ACTION_PACKAGE_ADDED)
 
-        composeRule.openAllApps()
+        launcher.allApps.open()
         // The explicit activity label is read through the real ResolveInfo.loadLabel,
         // preserving the new activity-specific (rather than application-global) labels.
-        composeRule.awaitText(CAMERA)
+        launcher.allApps.awaitApp(CAMERA)
     }
 
     @Test
@@ -106,35 +107,35 @@ class PackageBroadcastFlowTest {
 
         sendBroadcast(Intent.ACTION_LOCALE_CHANGED)
 
-        composeRule.openAllApps()
-        composeRule.awaitText(MAPS)
+        launcher.allApps.open()
+        launcher.allApps.awaitApp(MAPS)
     }
 
     @Test
     fun `a broadcast the receiver does not handle leaves the catalogue alone`() {
         install(CAMERA)
         sendBroadcast(Intent.ACTION_PACKAGE_ADDED)
-        composeRule.openAllApps()
-        composeRule.awaitText(CAMERA)
-        composeRule.closeAllApps()
+        launcher.allApps.open()
+        launcher.allApps.awaitApp(CAMERA)
+        launcher.press(KeyEvent.KEYCODE_BACK)
 
         // A second app, installed but announced with an action the receiver's
         // `when` does not list: the list must not pick it up.
         install(MAPS)
         sendBroadcast(Intent.ACTION_BATTERY_LOW)
 
-        composeRule.openAllApps()
+        launcher.allApps.open()
         // Give the refresh a fair chance to arrive before claiming it did not.
-        composeRule.allowRefreshToArrive()
-        composeRule.assertTextAbsent(MAPS)
-        composeRule.awaitText(CAMERA)
+        launcher.settle(turns = 20)
+        launcher.allApps.assertAppAbsent(MAPS)
+        launcher.allApps.awaitApp(CAMERA)
 
         // Positive control: the SAME installed package IS picked up once the
         // receiver gets an action it does handle — a locale change, a different
         // branch of the receiver from the CAMERA install above — so the absence
         // above is the action being unhandled, not a dead refresh.
         sendBroadcast(Intent.ACTION_LOCALE_CHANGED)
-        composeRule.awaitText(MAPS)
+        launcher.allApps.awaitApp(MAPS)
     }
 
     @Test
@@ -154,8 +155,8 @@ class PackageBroadcastFlowTest {
 
         sendBroadcast(Intent.ACTION_LOCALE_CHANGED)
 
-        composeRule.openAllApps()
-        composeRule.assertTextAbsent(context().packageName)
+        launcher.allApps.open()
+        launcher.allApps.assertAppAbsent(context().packageName)
     }
 
     private companion object {

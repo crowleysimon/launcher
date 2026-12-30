@@ -1,15 +1,14 @@
 package com.crowleysimon.launcher
 
-import android.content.Intent
 import android.view.KeyEvent
-import com.crowleysimon.launcher.apps.AppEntry
 import com.crowleysimon.launcher.settings.SettingsStore
 import com.crowleysimon.launcher.testing.CorruptLogStoreRule
 import com.crowleysimon.launcher.testing.CorruptSettingsStoreRule
 import com.crowleysimon.launcher.testing.FakeNotificationAccess
 import com.crowleysimon.launcher.testing.TestDoubles
 import com.crowleysimon.launcher.testing.onStore
-import com.crowleysimon.launcher.testing.robots.storage.CorruptStoreStartupFlowRobot
+import com.crowleysimon.launcher.testing.robots.HomeActivityRobot
+import com.crowleysimon.launcher.testing.robots.testApp
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -49,7 +48,7 @@ class CorruptStoreStartupFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 3)
-    val composeRule = CorruptStoreStartupFlowRobot()
+    val launcher = HomeActivityRobot()
 
     @Inject
     lateinit var settings: SettingsStore
@@ -61,7 +60,7 @@ class CorruptStoreStartupFlowTest {
     @Before
     fun setUp() {
         hiltRule.inject()
-        TestDoubles.packageSource.entries = listOf(app("com.example.camera", "Camera"))
+        TestDoubles.packageSource.entries = listOf(testApp("com.example.camera", "Camera"))
         TestDoubles.packageSource.notifyChange()
     }
 
@@ -70,32 +69,23 @@ class CorruptStoreStartupFlowTest {
         TestDoubles.reset()
     }
 
-    private fun app(packageName: String, label: String) = AppEntry(
-        packageName = packageName,
-        activityName = "$packageName.Main",
-        label = label,
-        versionCode = 1L,
-        isSystem = false,
-        launchIntent = Intent().setClassName(packageName, "$packageName.Main"),
-    )
-
-    private val pump = { composeRule.waitForIdle() }
+    private val pump = { launcher.waitForIdle() }
 
     @Test
     fun `a corrupt log store is replaced at startup and the log opens empty`() {
         // The grid booting at all is the no-crash-loop half.
-        composeRule.awaitTag("tile-0")
+        launcher.home.awaitTile()
 
-        composeRule.press(KeyEvent.KEYCODE_0)
-        composeRule.awaitText("No filtered notifications")
+        launcher.press(KeyEvent.KEYCODE_0)
+        launcher.notificationLog.awaitNoFilteredNotifications()
     }
 
     @Test
     fun `a corrupt settings store falls back to defaults at startup`() {
-        composeRule.awaitTag("tile-0")
+        launcher.home.awaitTile()
 
         assertEquals(List(9) { null }, onStore(pump) { settings.slots.first() })
         assertEquals(emptySet<String>(), onStore(pump) { settings.hidden.first() })
-        composeRule.awaitText("1. Assign")
+        launcher.home.awaitUnassigned()
     }
 }

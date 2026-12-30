@@ -1,21 +1,19 @@
 package com.crowleysimon.launcher
 
-import android.content.Intent
 import android.view.KeyEvent
-import com.crowleysimon.launcher.apps.AppEntry
 import com.crowleysimon.launcher.notifications.FilteredNotification
 import com.crowleysimon.launcher.settings.SettingsStore
 import com.crowleysimon.launcher.testing.FakeNotificationAccess
 import com.crowleysimon.launcher.testing.TestDoubles
 import com.crowleysimon.launcher.testing.onStore
-import com.crowleysimon.launcher.testing.robots.HintTapFlowRobot
+import com.crowleysimon.launcher.testing.robots.HomeActivityRobot
+import com.crowleysimon.launcher.testing.robots.testApp
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
 import javax.inject.Inject
 import kotlinx.coroutines.flow.first
 import org.junit.After
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -38,10 +36,12 @@ class HintTapFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val hints = HintTapFlowRobot()
+    val launcher = HomeActivityRobot()
 
     @Inject
     lateinit var settings: SettingsStore
+
+    private val pump = { launcher.waitForIdle() }
 
     init {
         TestDoubles.notificationAccess = FakeNotificationAccess(initialGranted = true)
@@ -51,11 +51,11 @@ class HintTapFlowTest {
     fun setUp() {
         hiltRule.inject()
         TestDoubles.packageSource.entries = listOf(
-            app(CAMERA, "Camera"),
-            app(MAPS, "Maps"),
+            testApp(CAMERA, "Camera"),
+            testApp(MAPS, "Maps"),
         )
         TestDoubles.packageSource.notifyChange()
-        hints.awaitText("1. Assign")
+        launcher.home.awaitUnassigned()
     }
 
     @After
@@ -63,42 +63,23 @@ class HintTapFlowTest {
         TestDoubles.reset()
     }
 
-    private fun app(packageName: String, label: String) = AppEntry(
-        packageName = packageName,
-        activityName = "$packageName.Main",
-        label = label,
-        versionCode = 1L,
-        isSystem = false,
-        launchIntent = Intent().setClassName(packageName, "$packageName.Main"),
-    )
-
-    private val pump = hints.pump
-
-    private fun dispatch(keyCode: Int) = hints.dispatch(keyCode)
-
-    private fun openAllApps() = hints.openAllApps()
-
-    /** `#`, then `*` on the focused row: Camera, unpinned. */
-    private fun openActions() = hints.openActions()
-
     @Test
     fun `the all-apps actions hint opens app actions for the focused row`() {
-        openAllApps()
+        launcher.allApps.open()
 
-        hints.clickText("Actions")
+        launcher.allApps.clickActionsHint()
 
-        hints.awaitText("Assign to slot", substring = true)
+        launcher.appActions.awaitOpen()
     }
 
     @Test
     fun `the settings change hint cycles hint bar style`() {
-        dispatch(KeyEvent.KEYCODE_STAR)
-        hints.awaitText("Settings")
-        repeat(4) { dispatch(KeyEvent.KEYCODE_DPAD_DOWN) }
+        launcher.settings.open()
+        repeat(4) { launcher.press(KeyEvent.KEYCODE_DPAD_DOWN) }
 
-        hints.clickText("Change")
+        launcher.settings.clickChangeHint()
 
-        hints.awaitText("Compact")
+        launcher.settings.awaitHintBarStyle("Compact", substring = false)
     }
 
     @Test
@@ -106,14 +87,14 @@ class HintTapFlowTest {
         TestDoubles.notificationLog.seed(
             FilteredNotification("k1", CAMERA, "Ada", "Lunch?", 1L),
         )
-        hints.awaitText("Filtered (1)")
+        launcher.notificationLog.awaitBadge(1)
 
-        dispatch(KeyEvent.KEYCODE_0)
-        hints.awaitText("Ada")
+        launcher.press(KeyEvent.KEYCODE_0)
+        launcher.notificationLog.awaitEntry("Ada")
 
-        hints.clickText("Clear")
+        launcher.notificationLog.clickClearHint()
 
-        hints.awaitText("Clear notifications?")
+        launcher.notificationLog.awaitClearConfirm()
         assertTrue(onStore(pump) { TestDoubles.notificationLog.entries.first() }.isNotEmpty())
     }
 

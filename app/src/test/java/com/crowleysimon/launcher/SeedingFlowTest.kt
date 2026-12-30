@@ -1,12 +1,11 @@
 package com.crowleysimon.launcher
 
-import android.content.Intent
 import android.view.KeyEvent
-import com.crowleysimon.launcher.apps.AppEntry
 import com.crowleysimon.launcher.settings.SettingsStore
 import com.crowleysimon.launcher.testing.TestDoubles
-import com.crowleysimon.launcher.testing.robots.storage.SeedingFlowRobot
 import com.crowleysimon.launcher.testing.onStore
+import com.crowleysimon.launcher.testing.robots.HomeActivityRobot
+import com.crowleysimon.launcher.testing.robots.testApp
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -40,23 +39,23 @@ class SeedingFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val composeRule = SeedingFlowRobot()
+    val launcher = HomeActivityRobot()
 
     @Inject
     lateinit var settings: SettingsStore
 
-    private val pump = { composeRule.waitForIdle() }
+    private val pump = { launcher.waitForIdle() }
 
     @Before
     fun setUp() {
         hiltRule.inject()
         TestDoubles.packageSource.entries = listOf(
-            app("com.android.dialer", "Phone"),
-            app("com.android.messaging", "Messages"),
-            app("com.android.contacts", "Contacts"),
+            testApp("com.android.dialer", "Phone"),
+            testApp("com.android.messaging", "Messages"),
+            testApp("com.android.contacts", "Contacts"),
         )
         TestDoubles.packageSource.notifyChange()
-        composeRule.waitForIdle()
+        launcher.waitForIdle()
     }
 
     @After
@@ -64,24 +63,15 @@ class SeedingFlowTest {
         TestDoubles.reset()
     }
 
-    private fun app(packageName: String, label: String) = AppEntry(
-        packageName = packageName,
-        activityName = "$packageName.Main",
-        label = label,
-        versionCode = 1L,
-        isSystem = false,
-        launchIntent = Intent().setClassName(packageName, "$packageName.Main"),
-    )
-
     private fun slot(index: Int): String? = onStore(pump) { settings.slots.first()[index] }
 
     @Test
     fun `a fresh start fills the first slots from the installed candidates in order`() {
-        composeRule.awaitText("1. Phone")
-        composeRule.awaitText("2. Messages")
-        composeRule.awaitText("3. Contacts")
+        launcher.home.awaitPinned(1, "Phone")
+        launcher.home.awaitPinned(2, "Messages")
+        launcher.home.awaitPinned(3, "Contacts")
         // Slot 4 has no candidate installed, so it stays a placeholder.
-        composeRule.awaitText("4. Assign")
+        launcher.home.awaitUnassigned(4)
 
         // The grid is not merely recomposed: the pins are in the real file.
         assertEquals("com.android.dialer", slot(0))
@@ -92,16 +82,16 @@ class SeedingFlowTest {
 
     @Test
     fun `a seed pin launches on its digit and takes the focus with it`() {
-        composeRule.awaitText("1. Phone")
+        launcher.home.awaitPinned(1, "Phone")
 
-        composeRule.press(KeyEvent.KEYCODE_1)
+        launcher.press(KeyEvent.KEYCODE_1)
 
-        composeRule.waitUntil(5_000) { TestDoubles.appLauncher.launched.isNotEmpty() }
+        launcher.awaitAppLaunch()
         assertEquals(
             "com.android.dialer",
             TestDoubles.appLauncher.launched.single().component?.packageName,
         )
-        composeRule.assertTagSelected("tile-0")
+        launcher.home.assertTileSelected(0)
     }
 
     @Test
@@ -109,23 +99,23 @@ class SeedingFlowTest {
         // The store's own rule: an app holds exactly one slot. This is the flow in
         // which a seed candidate would otherwise collide with a pin the user made
         // before the first launch finished.
-        composeRule.awaitText("1. Phone")
+        launcher.home.awaitPinned(1, "Phone")
         onStore(pump) { settings.assignSlot(4, "com.android.dialer") }
-        composeRule.awaitText("5. Phone")
+        launcher.home.awaitPinned(5, "Phone")
 
         onStore(pump) { settings.assignSlot(0, "com.android.dialer") }
 
-        composeRule.awaitText("1. Phone")
+        launcher.home.awaitPinned(1, "Phone")
         assertEquals("com.android.dialer", slot(0))
         assertEquals("the app must not hold two slots", null, slot(4))
-        composeRule.awaitText("5. Assign")
+        launcher.home.awaitUnassigned(5)
     }
 
     @Test
     fun `the seed order is by the candidate list, not by the catalogue's sort`() {
         // The catalogue sorts by label (Contacts, Messages, Phone); the seed
         // priority is dialer, messaging, contacts. Slot 1 is the difference.
-        composeRule.awaitText("1. Phone")
+        launcher.home.awaitPinned(1, "Phone")
         assertEquals("com.android.dialer", slot(0))
     }
 }

@@ -1,12 +1,12 @@
 package com.crowleysimon.launcher
 
-import android.content.Intent
+import android.view.KeyEvent
 import androidx.lifecycle.Lifecycle
-import com.crowleysimon.launcher.apps.AppEntry
 import com.crowleysimon.launcher.notifications.FilteredNotification
 import com.crowleysimon.launcher.testing.FakeNotificationAccess
 import com.crowleysimon.launcher.testing.TestDoubles
-import com.crowleysimon.launcher.testing.robots.storage.LogFailureContainmentFlowRobot
+import com.crowleysimon.launcher.testing.robots.HomeActivityRobot
+import com.crowleysimon.launcher.testing.robots.testApp
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -36,7 +36,7 @@ class LogFailureContainmentFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val composeRule = LogFailureContainmentFlowRobot()
+    val launcher = HomeActivityRobot()
 
     init {
         TestDoubles.notificationAccess = FakeNotificationAccess(initialGranted = true)
@@ -45,13 +45,13 @@ class LogFailureContainmentFlowTest {
     @Before
     fun setUp() {
         hiltRule.inject()
-        TestDoubles.packageSource.entries = listOf(app(CAMERA, "Camera"))
+        TestDoubles.packageSource.entries = listOf(testApp(CAMERA, "Camera"))
         TestDoubles.packageSource.notifyChange()
         TestDoubles.notificationLog.seed(
             FilteredNotification("k1", CAMERA, "Ada", "Lunch?", 1L),
             FilteredNotification("k2", CAMERA, "Bo", "Standup?", 2L),
         )
-        composeRule.awaitText("Filtered (2)")
+        launcher.notificationLog.awaitBadge(2)
     }
 
     @After
@@ -59,38 +59,32 @@ class LogFailureContainmentFlowTest {
         TestDoubles.reset()
     }
 
-    private fun app(packageName: String, label: String) = AppEntry(
-        packageName = packageName,
-        activityName = "$packageName.Main",
-        label = label,
-        versionCode = 1L,
-        isSystem = false,
-        launchIntent = Intent().setClassName(packageName, "$packageName.Main"),
-    )
-
     @Test
     fun `a failed remove keeps the entry and the screen`() {
-        composeRule.openLogAndFocusAda()
+        launcher.press(KeyEvent.KEYCODE_0)
+        launcher.notificationLog.awaitEntry("Ada")
 
         TestDoubles.notificationLog.failNextWrite = true
-        composeRule.failNextRemove()
+        launcher.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
         // The write threw; the entry it would have removed is still there and
         // nothing escaped to the activity.
-        composeRule.awaitText("Ada")
-        assertEquals(Lifecycle.State.RESUMED, composeRule.activity.lifecycle.currentState)
+        launcher.notificationLog.awaitEntry("Ada")
+        assertEquals(Lifecycle.State.RESUMED, launcher.lifecycleState)
     }
 
     @Test
     fun `a failed clear keeps the log and the screen`() {
-        composeRule.openLogAndFocusAda()
+        launcher.press(KeyEvent.KEYCODE_0)
+        launcher.notificationLog.awaitEntry("Ada")
 
         TestDoubles.notificationLog.failNextWrite = true
-        composeRule.requestClear()
-        composeRule.confirmClear()
+        launcher.press(KeyEvent.KEYCODE_STAR)
+        launcher.notificationLog.awaitClearConfirm()
+        launcher.notificationLog.confirmClearDialog()
 
-        composeRule.awaitText("Ada")
-        assertEquals(Lifecycle.State.RESUMED, composeRule.activity.lifecycle.currentState)
+        launcher.notificationLog.awaitEntry("Ada")
+        assertEquals(Lifecycle.State.RESUMED, launcher.lifecycleState)
     }
 
     private companion object {

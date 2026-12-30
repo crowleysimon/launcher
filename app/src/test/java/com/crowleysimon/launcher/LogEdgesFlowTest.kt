@@ -1,12 +1,11 @@
 package com.crowleysimon.launcher
 
-import android.content.Intent
 import android.view.KeyEvent
-import com.crowleysimon.launcher.apps.AppEntry
 import com.crowleysimon.launcher.notifications.FilteredNotification
 import com.crowleysimon.launcher.testing.FakeNotificationAccess
 import com.crowleysimon.launcher.testing.TestDoubles
-import com.crowleysimon.launcher.testing.robots.storage.LogEdgesFlowRobot
+import com.crowleysimon.launcher.testing.robots.HomeActivityRobot
+import com.crowleysimon.launcher.testing.robots.testApp
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -33,7 +32,7 @@ class LogEdgesFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val composeRule = LogEdgesFlowRobot()
+    val launcher = HomeActivityRobot()
 
     init {
         TestDoubles.notificationAccess = FakeNotificationAccess(initialGranted = true)
@@ -42,9 +41,9 @@ class LogEdgesFlowTest {
     @Before
     fun setUp() {
         hiltRule.inject()
-        TestDoubles.packageSource.entries = listOf(app(CAMERA, "Camera"))
+        TestDoubles.packageSource.entries = listOf(testApp(CAMERA, "Camera"))
         TestDoubles.packageSource.notifyChange()
-        composeRule.awaitText("1. Assign")
+        launcher.home.awaitUnassigned()
     }
 
     @After
@@ -52,30 +51,21 @@ class LogEdgesFlowTest {
         TestDoubles.reset()
     }
 
-    private fun app(packageName: String, label: String) = AppEntry(
-        packageName = packageName,
-        activityName = "$packageName.Main",
-        label = label,
-        versionCode = 1L,
-        isSystem = false,
-        launchIntent = Intent().setClassName(packageName, "$packageName.Main"),
-    )
-
     @Test
     fun `opening an uninstalled app's row reports the failure and keeps the entry`() {
         TestDoubles.notificationLog.seed(
             FilteredNotification("k1", "com.a.ghost", "Ada", "Lunch?", 1L),
         )
-        composeRule.awaitText("Filtered (1)")
+        launcher.notificationLog.awaitBadge(1)
 
-        composeRule.openLog()
-        composeRule.awaitText("Ada")
-        composeRule.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        launcher.press(KeyEvent.KEYCODE_0)
+        launcher.notificationLog.awaitEntry("Ada")
+        launcher.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
         // The row has neither a remembered PendingIntent nor an installed app,
         // so it reports and stays.
-        composeRule.awaitText("Couldn't open com.a.ghost")
-        composeRule.awaitText("Ada")
+        launcher.notificationLog.awaitOpenFailure("com.a.ghost")
+        launcher.notificationLog.awaitEntry("Ada")
     }
 
     @Test
@@ -85,13 +75,13 @@ class LogEdgesFlowTest {
             FilteredNotification("now", CAMERA, "Now", null, now),
             FilteredNotification("old", CAMERA, "Old", null, now - Duration.ofDays(90).toMillis()),
         )
-        composeRule.awaitText("Filtered (2)")
+        launcher.notificationLog.awaitBadge(2)
 
-        composeRule.openLog()
-        composeRule.awaitText("Now")
+        launcher.press(KeyEvent.KEYCODE_0)
+        launcher.notificationLog.awaitEntry("Now")
 
-        val today = composeRule.metadataOf("Now", "Camera")
-        val older = composeRule.metadataOf("Old", "Camera")
+        val today = launcher.notificationLog.metadataOf("Now", "Camera")
+        val older = launcher.notificationLog.metadataOf("Old", "Camera")
         assertTrue(
             "today's entry must render a clock time, was '$today'",
             Regex("""\d{1,2}:\d{2}""").containsMatchIn(today),

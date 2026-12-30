@@ -1,8 +1,7 @@
 package com.crowleysimon.launcher
 
-import android.content.Intent
 import android.provider.Settings
-import com.crowleysimon.launcher.apps.AppEntry
+import android.view.KeyEvent
 import com.crowleysimon.launcher.notifications.FilteredNotification
 import com.crowleysimon.launcher.settings.HintBarStyle
 import com.crowleysimon.launcher.settings.SettingsStore
@@ -10,7 +9,8 @@ import com.crowleysimon.launcher.testing.FakeHomeRole
 import com.crowleysimon.launcher.testing.FakeNotificationAccess
 import com.crowleysimon.launcher.testing.TestDoubles
 import com.crowleysimon.launcher.testing.onStore
-import com.crowleysimon.launcher.testing.robots.settings.SettingsFlowRobot
+import com.crowleysimon.launcher.testing.robots.HomeActivityRobot
+import com.crowleysimon.launcher.testing.robots.testApp
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -41,7 +41,7 @@ class SettingsFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val app = SettingsFlowRobot()
+    val launcher = HomeActivityRobot()
 
     @Inject
     lateinit var settings: SettingsStore
@@ -50,15 +50,17 @@ class SettingsFlowTest {
         TestDoubles.notificationAccess = it
     }
 
+    private val pump = { launcher.waitForIdle() }
+
     @Before
     fun setUp() {
         hiltRule.inject()
         TestDoubles.packageSource.entries = listOf(
-            app("com.example.camera", "Camera"),
-            app("com.example.launcher", "Launcher"),
+            testApp("com.example.camera", "Camera"),
+            testApp("com.example.launcher", "Launcher"),
         )
         TestDoubles.packageSource.notifyChange()
-        app.awaitHomeTile()
+        launcher.home.awaitTile()
     }
 
     @After
@@ -66,32 +68,15 @@ class SettingsFlowTest {
         TestDoubles.reset()
     }
 
-    private fun app(packageName: String, label: String) = AppEntry(
-        packageName = packageName,
-        activityName = "$packageName.Main",
-        label = label,
-        versionCode = 1L,
-        isSystem = false,
-        launchIntent = Intent().setClassName(packageName, "$packageName.Main"),
-    )
-
-    /** Keeps the Robolectric looper turning while the store is read. */
-    private val pump = { app.waitForIdle() }
-
-    private fun openSettings() = app.openSettings()
-
-    /** Settings rows are 1-based on screen: 1 default home … 6 wallpaper dim. */
-    private fun selectRow(screenRow: Int) = app.focusSettingsRow(screenRow)
-
     @Test
     fun `the default-home row asks the system for the role when it is not held`() {
         TestDoubles.homeRole.setHeld(false)
 
-        openSettings()
-        app.awaitDefaultHomeNotSet()
-        app.activateFocusedRow()
+        launcher.settings.openToDefaultHome()
+        launcher.settings.awaitDefaultHomeNotSet()
+        launcher.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
-        app.awaitAppLaunch()
+        launcher.awaitAppLaunch()
         assertEquals(FakeHomeRole.REQUEST_ACTION, TestDoubles.appLauncher.launched.single().action)
         assertEquals(1, TestDoubles.homeRole.requestCount)
     }
@@ -104,67 +89,69 @@ class SettingsFlowTest {
         TestDoubles.homeRole.setHeld(false)
         TestDoubles.homeRole.intent = null
 
-        openSettings()
-        app.activateFocusedRow()
+        launcher.settings.openToDefaultHome()
+        launcher.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
-        app.awaitAppLaunch()
+        launcher.awaitAppLaunch()
         assertEquals(Settings.ACTION_HOME_SETTINGS, TestDoubles.appLauncher.launched.single().action)
         assertEquals(1, TestDoubles.homeRole.requestCount)
     }
 
     @Test
     fun `the default-home row opens home settings while the role is held`() {
-        openSettings()
-        app.awaitDefaultHomeYes()
-        app.assertDefaultHomeNotSetAbsent()
+        launcher.settings.openToDefaultHome()
+        launcher.settings.awaitDefaultHomeYes()
+        launcher.settings.assertDefaultHomeNotSetAbsent()
 
-        app.activateFocusedRow()
+        launcher.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
-        app.awaitAppLaunch()
+        launcher.awaitAppLaunch()
         assertEquals(Settings.ACTION_HOME_SETTINGS, TestDoubles.appLauncher.launched.single().action)
         assertEquals(0, TestDoubles.homeRole.requestCount)
-        app.awaitDefaultHomeYes()
+        launcher.settings.awaitDefaultHomeYes()
     }
 
     @Test
     fun `a digit opens a settings row without moving there first`() {
-        openSettings()
+        launcher.settings.openToDefaultHome()
 
         // Row 2 is Hidden apps; the menu runs the action immediately.
-        app.openHiddenAppsWithDigit()
+        launcher.press(KeyEvent.KEYCODE_2)
 
-        app.awaitHiddenAppsOverview()
+        launcher.hiddenApps.awaitOpen()
+        launcher.hiddenApps.awaitCountSummary(0)
+        launcher.hiddenApps.awaitNoHiddenApps()
     }
 
     @Test
     fun `the hint bar row cycles once and persists the choice`() {
-        openSettings()
-        selectRow(5)
+        launcher.settings.openToDefaultHome()
+        launcher.settings.focusRow(5)
         // Row 1's label also contains "Default", so wait for the *selected*
         // Hint bar row's value instead of a string that is already on screen.
-        app.awaitSelectedDefaultHintBar()
+        launcher.settings.awaitSelectedDefaultHintBar()
 
-        app.cycleFocusedRowRight()
+        launcher.press(KeyEvent.KEYCODE_DPAD_RIGHT)
 
-        app.awaitCompactHintBar()
+        launcher.settings.awaitHintBarStyle("Compact")
         assertEquals(HintBarStyle.COMPACT, onStore(pump) { settings.hintBarStyle.first() })
     }
 
     @Test
     fun `the wallpaper dim row steps forward and wraps at the ends`() {
-        openSettings()
-        selectRow(6)
-        app.awaitWallpaperDimPercent(55)
+        launcher.settings.openToDefaultHome()
+        launcher.settings.focusRow(6)
+        launcher.settings.awaitWallpaperDimPercent(55)
 
-        app.cycleFocusedRowRight()
-        app.awaitWallpaperDimPercent(70)
+        launcher.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        launcher.settings.awaitWallpaperDimPercent(70)
 
-        app.cycleFocusedRowLeft()
-        app.awaitWallpaperDimPercent(55)
+        launcher.press(KeyEvent.KEYCODE_DPAD_LEFT)
+        launcher.settings.awaitWallpaperDimPercent(55)
 
         // 0.55 -> 0.4 -> 0.2 -> 0.0 -> 0.85: the presets wrap rather than clamp.
-        repeat(4) { app.cycleFocusedRowLeft() }
-        app.awaitWallpaperDimPercent(85)
+        repeat(4) { launcher.press(KeyEvent.KEYCODE_DPAD_LEFT) }
+        launcher.settings.awaitWallpaperDimPercent(85)
         assertEquals(0.85f, onStore(pump) { settings.wallpaperDim.first() })
     }
 
@@ -172,22 +159,22 @@ class SettingsFlowTest {
     fun `the filter row toggles an app and back`() {
         access.setGranted(true)
 
-        openSettings()
-        selectRow(3)
-        app.activateFocusedRow()
-        app.awaitNotificationAccessGranted()
+        launcher.settings.openToDefaultHome()
+        launcher.settings.focusRow(3)
+        launcher.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        launcher.notificationFilter.awaitAccessStatus("Granted")
 
         // Down to the first app, then toggle it on and straight back off. The
         // row node merges the label and the state, so this is Camera's row and
         // not the other app's.
-        app.moveFocusDown()
-        app.activateFocusedRow()
-        app.awaitCameraFiltered()
+        launcher.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        launcher.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        launcher.notificationFilter.awaitAppFiltered("Camera")
         assertEquals(setOf("com.example.camera"), onStore(pump) { settings.filtered.first() })
 
-        app.activateFocusedRow()
-        app.awaitNoFilteredAppRows()
-        app.awaitTwoFilteredAppsSummary()
+        launcher.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        launcher.notificationFilter.awaitNoFilteredRows()
+        launcher.notificationFilter.awaitResultCount(2)
         assertEquals(emptySet<String>(), onStore(pump) { settings.filtered.first() })
     }
 
@@ -198,28 +185,29 @@ class SettingsFlowTest {
             FilteredNotification("k1", "com.example.camera", "Ada", "Lunch?", 1L),
             FilteredNotification("k2", "com.example.launcher", "Bo", "Standup?", 2L),
         )
-        app.awaitTwoFilteredNotifications()
+        launcher.notificationLog.awaitBadge(2)
 
-        app.openNotificationLogWithDigit()
-        app.awaitAdaNotification()
+        launcher.press(KeyEvent.KEYCODE_0)
+        launcher.notificationLog.awaitEntry("Ada")
 
-        app.activateFocusedRow()
+        launcher.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
-        app.awaitAppLaunch()
+        launcher.awaitAppLaunch()
         assertEquals(
             "com.example.camera",
             TestDoubles.appLauncher.launched.single().component?.packageName,
         )
         // Opening removes the entry, so only the second notification is left.
-        app.awaitStandupWithoutAda()
+        launcher.notificationLog.awaitEntry("Standup?")
+        launcher.notificationLog.assertEntryAbsent("Ada")
     }
 
     @Test
     fun `icon shape setting cycles shapes and persists in settings store`() {
-        openSettings()
-        selectRow(7)
-        app.awaitIconShapeRow()
-        app.cycleFocusedRowRight()
-        app.awaitCircleIconShape()
+        launcher.settings.openToDefaultHome()
+        launcher.settings.focusRow(7)
+        launcher.settings.awaitIconShapeRow()
+        launcher.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        launcher.settings.awaitIconShapeValue("Circle")
     }
 }

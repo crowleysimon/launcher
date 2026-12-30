@@ -4,18 +4,30 @@ import android.content.Context
 import android.content.Intent
 import android.provider.Settings
 import androidx.annotation.StringRes
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
 import androidx.test.core.app.ApplicationProvider
 import com.crowleysimon.launcher.R
 import com.crowleysimon.launcher.apps.AppEntry
 import com.crowleysimon.launcher.apps.InstalledAppsRepository
+import com.crowleysimon.launcher.settings.HintBarStyle
 import com.crowleysimon.launcher.settings.SettingsStore
 import com.crowleysimon.launcher.testing.FakeAppLauncher
 import com.crowleysimon.launcher.testing.FakeNotificationAccess
 import com.crowleysimon.launcher.testing.FakePackageSource
 import com.crowleysimon.launcher.testing.MainDispatcherRule
-import com.crowleysimon.launcher.testing.robots.ScreenTestHarness
 import com.crowleysimon.launcher.testing.testSettingsStore
 import com.crowleysimon.launcher.ui.NotificationAccess
+import com.crowleysimon.family.ui.components.LocalFamilyHintBarStyle
 import com.crowleysimon.launcher.ui.nav.AppController
 import com.crowleysimon.launcher.ui.nav.Navigator
 import com.crowleysimon.launcher.ui.nav.Screen
@@ -44,9 +56,8 @@ import org.robolectric.annotation.Config
 @Config(qualifiers = "w480dp-h960dp")
 class AppActionsScreenTest {
     @get:Rule val mainRule = MainDispatcherRule()
-    @get:Rule val compose = ScreenTestHarness()
+    @get:Rule val compose = createComposeRule()
 
-    private val robot = AppActionsScreenRobot(compose)
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private val source = FakePackageSource()
     private val launcher = FakeAppLauncher()
@@ -107,21 +118,38 @@ class AppActionsScreenTest {
     ) {
         navigator = Navigator().apply { push(Screen.AppActions(packageName)) }
         controller = AppController(navigator)
-        robot.setContent(navigator, controller, viewModel, settled)
+        compose.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(LocalFamilyHintBarStyle provides HintBarStyle.DEFAULT.toFamily()) {
+                    AppActionsScreen(
+                        navigator = navigator,
+                        controller = controller,
+                        viewModel = viewModel,
+                    )
+                }
+            }
+        }
+        compose.waitUntil(TIMEOUT) { settled(viewModel.state.value) }
+        compose.waitForIdle()
+    }
+
+    /** The header renders "  <subtitle>"; nothing else on the screen repeats it. */
+    private fun assertSubtitleOnly(subtitle: String) {
+        compose.onAllNodesWithText(subtitle, substring = true).assertCountEquals(1)
     }
 
     @Test
     fun `the menu is numbered and names the app`() {
         setContent()
 
-        robot.assertTextExists(str(R.string.title_app_actions))
-        robot.assertSubtitleOnly("Camera")
-        robot.assertTextExists("1 ${str(R.string.action_assign_slot)}")
-        robot.assertTextExists("2 ${str(R.string.action_rename)}")
-        robot.assertTextExists("3 ${str(R.string.action_hide)}")
-        robot.assertTextExists("4 ${str(R.string.action_filter_notifications)}")
-        robot.assertTextExists("5 ${str(R.string.action_app_info)}")
-        robot.assertTextExists("6 ${str(R.string.action_uninstall)}")
+        compose.onNodeWithText(str(R.string.title_app_actions)).assertExists()
+        assertSubtitleOnly("Camera")
+        compose.onNodeWithText("1 ${str(R.string.action_assign_slot)}").assertExists()
+        compose.onNodeWithText("2 ${str(R.string.action_rename)}").assertExists()
+        compose.onNodeWithText("3 ${str(R.string.action_hide)}").assertExists()
+        compose.onNodeWithText("4 ${str(R.string.action_filter_notifications)}").assertExists()
+        compose.onNodeWithText("5 ${str(R.string.action_app_info)}").assertExists()
+        compose.onNodeWithText("6 ${str(R.string.action_uninstall)}").assertExists()
     }
 
     @Test
@@ -131,24 +159,26 @@ class AppActionsScreenTest {
 
         // Spelled out, not read from R.string: this covering test must compile
         // against the tree without the fix (the proof's red run).
-        robot.assertTextExists("Filtering is queued until notification access is granted.")
+        compose.onNodeWithText("Filtering is queued until notification access is granted.")
+            .assertExists()
         val row = "4 Filter notifications - access needed"
-        robot.assertTextExists(row)
-        robot.assertTextAbsent("4 ${str(R.string.action_filter_notifications)}")
+        compose.onNodeWithText(row).assertExists()
+        compose.onNodeWithText("4 ${str(R.string.action_filter_notifications)}").assertDoesNotExist()
 
-        robot.clickText(row)
+        compose.onNodeWithText(row).performClick()
 
-        robot.awaitState(viewModel) {
-            it.actions.getOrNull(3) == AppAction.AllowNotifications
+        compose.waitUntil(TIMEOUT) {
+            viewModel.state.value.actions.getOrNull(3) == AppAction.AllowNotifications
         }
-        robot.runOnIdle {
+        compose.runOnIdle {
             // The toggle still stores the filter even though no notification
             // will be dismissed until the grant arrives.
             assertEquals(setOf(CAMERA), runBlocking { settings.filtered.first() })
             assertTrue(launcher.launched.isEmpty())
         }
-        robot.assertTextExists("4 ${str(R.string.action_allow_notifications)}")
-        robot.assertTextExists("Filtering is queued until notification access is granted.")
+        compose.onNodeWithText("4 ${str(R.string.action_allow_notifications)}").assertExists()
+        compose.onNodeWithText("Filtering is queued until notification access is granted.")
+            .assertExists()
     }
 
     @Test
@@ -156,8 +186,9 @@ class AppActionsScreenTest {
         viewModel = newViewModel(FakeNotificationAccess(initialGranted = true))
         setContent()
 
-        robot.assertTextExists("4 ${str(R.string.action_filter_notifications)}")
-        robot.assertTextAbsent("Filtering is queued until notification access is granted.")
+        compose.onNodeWithText("4 ${str(R.string.action_filter_notifications)}").assertExists()
+        compose.onNodeWithText("Filtering is queued until notification access is granted.")
+            .assertDoesNotExist()
     }
 
     @Test
@@ -169,87 +200,94 @@ class AppActionsScreenTest {
         }
         setContent()
 
-        robot.assertTextExists("1 ${str(R.string.action_move_to_slot)}")
-        robot.assertTextExists("2 ${str(R.string.action_remove_slot, 3)}")
+        compose.onNodeWithText("1 ${str(R.string.action_move_to_slot)}").assertExists()
+        compose.onNodeWithText("2 ${str(R.string.action_remove_slot, 3)}").assertExists()
         // Rename stays; Reset name is added after it for the custom label.
-        robot.assertTextExists("3 ${str(R.string.action_rename)}")
-        robot.assertTextExists("4 ${str(R.string.action_reset_name)}")
-        robot.assertTextExists("6 ${str(R.string.action_allow_notifications)}")
+        compose.onNodeWithText("3 ${str(R.string.action_rename)}").assertExists()
+        compose.onNodeWithText("4 ${str(R.string.action_reset_name)}").assertExists()
+        compose.onNodeWithText("6 ${str(R.string.action_allow_notifications)}").assertExists()
         // The unpinned "Assign to slot" label must be gone, not merely reordered.
-        robot.assertTextAbsent(str(R.string.action_assign_slot))
+        compose.onNodeWithText(str(R.string.action_assign_slot)).assertDoesNotExist()
     }
 
     @Test
     fun `a system app is never offered for uninstall`() {
         setContent(SYSTEM)
 
-        robot.assertTextAbsent(str(R.string.action_uninstall))
+        compose.onNodeWithText(str(R.string.action_uninstall)).assertDoesNotExist()
         // Five rows, so App info is last and Uninstall is gone entirely.
-        robot.assertTextExists("5 ${str(R.string.action_app_info)}")
-        robot.assertTextAbsent("6 ${str(R.string.action_uninstall)}")
-        robot.assertTextExists(str(R.string.title_app_actions))
+        compose.onNodeWithText("5 ${str(R.string.action_app_info)}").assertExists()
+        compose.onNodeWithText("6 ${str(R.string.action_uninstall)}").assertDoesNotExist()
+        compose.onNodeWithText(str(R.string.title_app_actions)).assertExists()
     }
 
     @Test
     fun `an app that left the catalogue says so instead of listing actions`() {
         setContent("com.a.gone", settled = { it.label == "com.a.gone" })
 
-        robot.assertTextExists(str(R.string.actions_gone))
-        robot.assertTextAbsent(str(R.string.action_hide))
+        compose.onNodeWithText(str(R.string.actions_gone)).assertExists()
+        compose.onNodeWithText(str(R.string.action_hide)).assertDoesNotExist()
     }
 
     @Test
     fun `hide asks first and only the confirm hides and leaves the screen`() {
         setContent()
 
-        robot.clickText("3 ${str(R.string.action_hide)}")
+        compose.onNodeWithText("3 ${str(R.string.action_hide)}").performClick()
 
         // One press must only ask: the app is not hidden and the menu is still
         // there underneath. The title and message are spelled out, not read
         // from R.string: this covering test must compile against the tree
         // without the fix (the proof's red run).
-        robot.awaitText("Hide?")
-        robot.waitForIdle()
-        robot.assertTextExists("Hide?")
-        robot.assertTextExists(
+        compose.waitUntil(TIMEOUT) {
+            compose.onAllNodesWithText("Hide?").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("Hide?").assertExists()
+        compose.onNodeWithText(
             "Camera will be removed from All apps. To bring it back, open Settings, then Hidden apps.",
-        )
-        robot.assertTextFocused("Cancel")
-        robot.runOnIdle {
+        ).assertExists()
+        compose.onNodeWithText("Cancel").assertIsFocused()
+        compose.runOnIdle {
             assertEquals(emptySet<String>(), runBlocking { settings.hidden.first() })
             assertEquals(Screen.AppActions(CAMERA), navigator.current)
         }
 
         // Cancel leaves both the app and the menu alone.
-        robot.clickText("Cancel")
-        robot.awaitTextAbsence("Hide?")
-        robot.assertTextExists("3 ${str(R.string.action_hide)}")
-        robot.runOnIdle {
+        compose.onNodeWithText("Cancel").performClick()
+        compose.waitUntil(TIMEOUT) {
+            compose.onAllNodesWithText("Hide?").fetchSemanticsNodes().isEmpty()
+        }
+        compose.onNodeWithText("3 ${str(R.string.action_hide)}").assertExists()
+        compose.runOnIdle {
             assertEquals(emptySet<String>(), runBlocking { settings.hidden.first() })
             assertEquals(Screen.AppActions(CAMERA), navigator.current)
         }
 
         // Call is swallowed: it neither confirms nor dismisses the dialog.
-        robot.clickText("3 ${str(R.string.action_hide)}")
-        robot.awaitText("Hide?")
-        robot.waitForIdle()
-        robot.assertTextFocused("Cancel")
-        robot.pressCall("Cancel")
-        robot.waitForIdle()
-        robot.assertTextExists("Hide?")
-        robot.assertTextFocused("Cancel")
-        robot.runOnIdle {
+        compose.onNodeWithText("3 ${str(R.string.action_hide)}").performClick()
+        compose.waitUntil(TIMEOUT) {
+            compose.onAllNodesWithText("Hide?").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("Cancel").assertIsFocused()
+        compose.onNodeWithText("Cancel").performKeyInput { pressKey(Key.Call) }
+        compose.waitForIdle()
+        compose.onNodeWithText("Hide?").assertExists()
+        compose.onNodeWithText("Cancel").assertIsFocused()
+        compose.runOnIdle {
             assertEquals(emptySet<String>(), runBlocking { settings.hidden.first() })
             assertEquals(Screen.AppActions(CAMERA), navigator.current)
         }
 
         // OK on the focused confirm hides it and leaves the menu.
-        robot.pressDirectionRight("Cancel")
-        robot.assertTextFocused(str(R.string.action_hide))
-        robot.pressDirectionCenter(str(R.string.action_hide))
+        compose.onNodeWithText("Cancel").performKeyInput { pressKey(Key.DirectionRight) }
+        compose.onNodeWithText(str(R.string.action_hide)).assertIsFocused()
+        compose.onNodeWithText(str(R.string.action_hide))
+            .performKeyInput { pressKey(Key.DirectionCenter) }
 
-        robot.waitUntil(TIMEOUT) { navigator.current == Screen.Home }
-        robot.runOnIdle {
+        compose.waitUntil(TIMEOUT) { navigator.current == Screen.Home }
+        compose.runOnIdle {
             assertEquals(setOf(CAMERA), runBlocking { settings.hidden.first() })
         }
     }
@@ -258,18 +296,18 @@ class AppActionsScreenTest {
     fun `assign to slot opens the picker for the same app`() {
         setContent()
 
-        robot.clickText("1 ${str(R.string.action_assign_slot)}")
+        compose.onNodeWithText("1 ${str(R.string.action_assign_slot)}").performClick()
 
-        robot.runOnIdle { assertEquals(Screen.SlotPicker(CAMERA), navigator.current) }
+        compose.runOnIdle { assertEquals(Screen.SlotPicker(CAMERA), navigator.current) }
     }
 
     @Test
     fun `rename opens the rename screen for the same app`() {
         setContent()
 
-        robot.clickText("2 ${str(R.string.action_rename)}")
+        compose.onNodeWithText("2 ${str(R.string.action_rename)}").performClick()
 
-        robot.runOnIdle { assertEquals(Screen.Rename(CAMERA), navigator.current) }
+        compose.runOnIdle { assertEquals(Screen.Rename(CAMERA), navigator.current) }
     }
 
     @Test
@@ -277,24 +315,26 @@ class AppActionsScreenTest {
         write { settings.setLabel(CAMERA, "Snap") }
         setContent()
 
-        robot.clickText("3 ${str(R.string.action_reset_name)}")
+        compose.onNodeWithText("3 ${str(R.string.action_reset_name)}").performClick()
 
         // One press must only ask: the custom label survives it.
-        robot.runOnIdle {
+        compose.runOnIdle {
             assertEquals(mapOf(CAMERA to "Snap"), runBlocking { settings.labels.first() })
         }
 
         // The dialog names the installed label that will come back. Its text
         // is spelled out, not read from R.string: this covering test must
         // compile against the tree without the fix (the proof's red run).
-        robot.awaitText("Reset name?")
-        robot.assertTextExists("Reset name?")
-        robot.assertTextExists("The name will return to Camera.")
+        compose.waitUntil(TIMEOUT) {
+            compose.onAllNodesWithText("Reset name?").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Reset name?").assertExists()
+        compose.onNodeWithText("The name will return to Camera.").assertExists()
 
         // The dialog's confirm is the unnumbered "Reset name"; row 3 is numbered.
-        robot.clickText(str(R.string.action_reset_name))
+        compose.onNodeWithText(str(R.string.action_reset_name)).performClick()
 
-        robot.runOnIdle {
+        compose.runOnIdle {
             assertEquals(emptyMap<String, String>(), runBlocking { settings.labels.first() })
         }
     }
@@ -303,9 +343,9 @@ class AppActionsScreenTest {
     fun `app info opens the system details screen for the app`() {
         setContent()
 
-        robot.clickText("5 ${str(R.string.action_app_info)}")
+        compose.onNodeWithText("5 ${str(R.string.action_app_info)}").performClick()
 
-        robot.runOnIdle {
+        compose.runOnIdle {
             val intent = launcher.launched.single()
             assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, intent.action)
             assertEquals("package:$CAMERA", intent.data.toString())
@@ -316,17 +356,22 @@ class AppActionsScreenTest {
     fun `uninstall asks first and only the confirm sends the delete intent`() {
         setContent()
 
-        robot.clickText("6 ${str(R.string.action_uninstall)}")
-        robot.awaitText(str(R.string.confirm_uninstall_title))
+        compose.onNodeWithText("6 ${str(R.string.action_uninstall)}").performClick()
+        compose.waitUntil(TIMEOUT) {
+            compose.onAllNodesWithText(str(R.string.confirm_uninstall_title))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
 
-        robot.assertTextExists(str(R.string.confirm_uninstall_title))
-        robot.assertTextExists(str(R.string.confirm_uninstall_message, "Camera"))
-        robot.runOnIdle { assertTrue(launcher.launched.isEmpty()) }
+        compose.onNodeWithText(str(R.string.confirm_uninstall_title)).assertExists()
+        compose.onNodeWithText(
+            str(R.string.confirm_uninstall_message, "Camera"),
+        ).assertExists()
+        compose.runOnIdle { assertTrue(launcher.launched.isEmpty()) }
 
         // The confirm button is the unnumbered "Uninstall"; row 6 is numbered.
-        robot.clickText(str(R.string.action_uninstall))
+        compose.onNodeWithText(str(R.string.action_uninstall)).performClick()
 
-        robot.runOnIdle {
+        compose.runOnIdle {
             assertEquals(Intent.ACTION_DELETE, launcher.launched.single().action)
             assertEquals("package:$CAMERA", launcher.launched.single().data.toString())
         }
@@ -336,8 +381,8 @@ class AppActionsScreenTest {
     fun `the hint bar stays hidden when only obvious actions exist`() {
         setContent()
 
-        robot.assertTextAbsent("Select")
-        robot.assertTextAbsent("Close")
+        compose.onNodeWithText("Select").assertDoesNotExist()
+        compose.onNodeWithText("Close").assertDoesNotExist()
     }
 
     /** Settings writes are suspend; the store is a real DataStore on real IO. */

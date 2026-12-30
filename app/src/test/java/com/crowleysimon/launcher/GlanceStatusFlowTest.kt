@@ -3,19 +3,18 @@ package com.crowleysimon.launcher
 import android.content.ContentProvider
 import android.content.ContentValues
 import android.content.Context
-import android.content.Intent
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
 import android.view.KeyEvent
 import androidx.test.core.app.ApplicationProvider
 import com.crowleysimon.family.ui.status.FamilyStatusContract
-import com.crowleysimon.launcher.apps.AppEntry
 import com.crowleysimon.launcher.settings.SettingsStore
 import com.crowleysimon.launcher.status.ContentProviderGlanceStatusRepository
 import com.crowleysimon.launcher.testing.TestDoubles
 import com.crowleysimon.launcher.testing.onStore
-import com.crowleysimon.launcher.testing.robots.GlanceStatusFlowRobot
+import com.crowleysimon.launcher.testing.robots.HomeActivityRobot
+import com.crowleysimon.launcher.testing.robots.testApp
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -55,27 +54,27 @@ class GlanceStatusFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 2)
-    val glances = GlanceStatusFlowRobot()
+    val launcher = HomeActivityRobot()
 
     @Inject
     lateinit var settings: SettingsStore
 
-    private val pump = glances.pump
+    private val pump = { launcher.waitForIdle() }
 
     @Before
     fun setUp() {
         hiltRule.inject()
         TestDoubles.packageSource.entries = listOf(
-            app(CAMERA, "Camera"),
-            app(NOTES, "Notes"),
+            testApp(CAMERA, "Camera"),
+            testApp(NOTES, "Notes"),
         )
         TestDoubles.packageSource.notifyChange()
         onStore(pump) {
             settings.assignSlot(0, CAMERA)
             settings.assignSlot(1, NOTES)
         }
-        glances.awaitText("1. Camera")
-        glances.awaitText("2. Notes")
+        launcher.home.awaitPinned(1, "Camera")
+        launcher.home.awaitPinned(2, "Notes")
     }
 
     @After
@@ -83,56 +82,41 @@ class GlanceStatusFlowTest {
         TestDoubles.reset()
     }
 
-    private fun app(packageName: String, label: String) = AppEntry(
-        packageName = packageName,
-        activityName = "$packageName.Main",
-        label = label,
-        versionCode = 1L,
-        isSystem = false,
-        launchIntent = Intent().setClassName(packageName, "$packageName.Main"),
-    )
-
-    private fun dispatch(keyCode: Int) = glances.dispatch(keyCode)
-
-    private fun pressBack() = glances.pressBack()
-
-    private fun notifyStatusChange(uri: Uri) = glances.notifyStatusChange(uri)
-
     @Test
     fun `real status providers render on Home and update live on ContentObserver`() {
-        glances.awaitTag("home-glance-status")
-        glances.awaitText("19° · Buy milk")
+        launcher.home.awaitGlanceStatus()
+        launcher.home.awaitGlanceText("19° · Buy milk")
 
         FakeWeatherProvider.row = arrayOf("22° · Clear", "22°", null, 11_000L)
-        notifyStatusChange(FamilyStatusContract.Weather.CONTENT_URI)
+        launcher.notifyContentChange(FamilyStatusContract.Weather.CONTENT_URI)
 
-        glances.awaitText("22° · Clear · Buy milk")
+        launcher.home.awaitGlanceText("22° · Clear · Buy milk")
 
         FakeWeatherProvider.row = null
         FakeNotesProvider.row = null
-        notifyStatusChange(FamilyStatusContract.Weather.CONTENT_URI)
+        launcher.notifyContentChange(FamilyStatusContract.Weather.CONTENT_URI)
 
-        glances.awaitNoTag("home-glance-status")
+        launcher.home.awaitGlanceStatusAbsent()
     }
 
     @Test
     fun `glance status strip does not steal focus from keypad grid navigation or digit launch`() {
-        glances.awaitText("19° · Buy milk")
+        launcher.home.awaitGlanceText("19° · Buy milk")
 
         // Focus starts on tile 0 (Camera); Right moves to tile 1 (Notes) and OK launches it.
-        dispatch(KeyEvent.KEYCODE_DPAD_RIGHT)
-        dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
+        launcher.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        launcher.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
-        glances.awaitLaunchCount(1)
+        launcher.awaitLaunchCount(1)
         assertEquals(
             NOTES,
             TestDoubles.appLauncher.launched[0].component?.packageName,
         )
 
         // Digit 1 launches slot 0 (Camera) directly while the glance strip is still visible.
-        dispatch(KeyEvent.KEYCODE_1)
+        launcher.press(KeyEvent.KEYCODE_1)
 
-        glances.awaitLaunchCount(2)
+        launcher.awaitLaunchCount(2)
         assertEquals(
             CAMERA,
             TestDoubles.appLauncher.launched[1].component?.packageName,
@@ -141,17 +125,16 @@ class GlanceStatusFlowTest {
 
     @Test
     fun `glance status strip only shows on Home and returns after Back`() {
-        glances.awaitText("19° · Buy milk")
+        launcher.home.awaitGlanceText("19° · Buy milk")
 
         // Open All apps (#): destination-unique text confirms navigation completed.
-        dispatch(KeyEvent.KEYCODE_POUND)
-        glances.awaitText("Type digits to search")
-        glances.awaitNoTag("home-glance-status")
+        launcher.allApps.open()
+        launcher.home.awaitGlanceStatusAbsent()
 
         // Back unwinds to Home and the glance strip reappears.
-        pressBack()
-        glances.awaitTag("tile-0")
-        glances.awaitText("19° · Buy milk")
+        launcher.pressBack()
+        launcher.home.awaitTile()
+        launcher.home.awaitGlanceText("19° · Buy milk")
     }
 
     class RealGlanceStatusRule : TestRule {

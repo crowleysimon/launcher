@@ -4,9 +4,9 @@ import android.content.Intent
 import android.view.KeyEvent
 import com.crowleysimon.launcher.settings.SettingsStore
 import com.crowleysimon.launcher.testing.TestDoubles
-import com.crowleysimon.launcher.testing.robots.LauncherAppRobot
-import com.crowleysimon.launcher.testing.robots.homeactivity.HomeActivityRobot
-import com.crowleysimon.launcher.testing.robots.homeactivity.testApp
+import com.crowleysimon.launcher.testing.onStore
+import com.crowleysimon.launcher.testing.robots.HomeActivityRobot
+import com.crowleysimon.launcher.testing.robots.testApp
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -38,21 +38,22 @@ class HomeGridFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val app = LauncherAppRobot()
+    val launcher = HomeActivityRobot()
 
     @Inject
     lateinit var settings: SettingsStore
 
-    private val launcher = HomeActivityRobot(app)
+    private val pump = { launcher.waitForIdle() }
 
     @Before
     fun setUp() {
         hiltRule.inject()
-        launcher.givenApps(
+        TestDoubles.packageSource.entries = listOf(
             testApp("com.example.camera", "Camera"),
             testApp("com.example.maps", "Maps"),
         )
-        launcher.store.assignSlot(settings, 0, "com.example.camera")
+        TestDoubles.packageSource.notifyChange()
+        onStore(pump) { settings.assignSlot(0, "com.example.camera") }
         launcher.home.awaitPinned(1, "Camera")
     }
 
@@ -70,7 +71,7 @@ class HomeGridFlowTest {
         launcher.home.awaitTile()
         assertFalse(
             "Back at the root must not finish the home app",
-            launcher.isFinishing(),
+            launcher.isFinishing,
         )
     }
 
@@ -117,7 +118,7 @@ class HomeGridFlowTest {
         launcher.home.assertSingleHint("Call")
         launcher.home.clickHint("Dialer")
 
-        launcher.waitUntil(5_000) { TestDoubles.appLauncher.launched.isNotEmpty() }
+        launcher.awaitAppLaunch()
         assertEquals(Intent.ACTION_DIAL, TestDoubles.appLauncher.launched.single().action)
     }
 

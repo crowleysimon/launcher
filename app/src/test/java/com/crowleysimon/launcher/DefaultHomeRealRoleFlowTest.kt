@@ -8,12 +8,12 @@ import android.content.pm.ResolveInfo
 import android.provider.Settings
 import android.view.KeyEvent
 import androidx.test.core.app.ApplicationProvider
-import com.crowleysimon.launcher.apps.AppEntry
 import com.crowleysimon.launcher.testing.RealAppLauncherRule
 import com.crowleysimon.launcher.testing.RealHomeRoleRule
 import com.crowleysimon.launcher.testing.TestDoubles
-import com.crowleysimon.launcher.testing.robots.LauncherAppRobot
-import com.crowleysimon.launcher.testing.robots.role.RealHomeRoleRobot
+import com.crowleysimon.launcher.testing.dispatchKey
+import com.crowleysimon.launcher.testing.robots.HomeActivityRobot
+import com.crowleysimon.launcher.testing.robots.testApp
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -57,14 +57,12 @@ class DefaultHomeRealRoleFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 3)
-    val composeRule = LauncherAppRobot()
-
-    private val home = RealHomeRoleRobot(composeRule)
+    val launcher = HomeActivityRobot()
 
     @Before
     fun setUp() {
         hiltRule.inject()
-        TestDoubles.packageSource.entries = listOf(app("com.example.camera", "Camera"))
+        TestDoubles.packageSource.entries = listOf(testApp("com.example.camera", "Camera"))
         TestDoubles.packageSource.notifyChange()
     }
 
@@ -73,19 +71,11 @@ class DefaultHomeRealRoleFlowTest {
         TestDoubles.reset()
     }
 
-    private fun app(packageName: String, label: String) = AppEntry(
-        packageName = packageName,
-        activityName = "$packageName.Main",
-        label = label,
-        versionCode = 1L,
-        isSystem = false,
-        launchIntent = Intent().setClassName(packageName, "$packageName.Main"),
-    )
-
     private fun application() = ApplicationProvider.getApplicationContext<Application>()
 
     private fun roleManager(): RoleManager =
         application().getSystemService(RoleManager::class.java)
+
     /** A resolvable handler for [intent] in the shadow package manager. */
     private fun addResolver(intent: Intent) {
         val info = ResolveInfo().apply {
@@ -99,11 +89,11 @@ class DefaultHomeRealRoleFlowTest {
 
     @Test
     fun `OK on the explainer requests the real home role`() {
-        home.awaitExplainer()
+        launcher.defaultHome.awaitExplainer()
 
-        home.dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
+        launcher.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
-        val started = home.awaitStartedIntent()
+        val started = launcher.awaitStartedIntent()
         assertEquals(ACTION_REQUEST_ROLE, started.action)
         assertEquals(RoleManager.ROLE_HOME, started.getStringExtra(EXTRA_ROLE_NAME))
         // The request landed on the first chain step; the fallbacks stayed put.
@@ -112,10 +102,10 @@ class DefaultHomeRealRoleFlowTest {
 
     @Test
     fun roleRequestsAreActivityScopedAndCancellationOpensHomeSettings() {
-        home.awaitExplainer()
+        launcher.defaultHome.awaitExplainer()
 
-        home.dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
-        val explainerRequest = home.awaitRoleRequest()
+        launcher.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        val explainerRequest = launcher.awaitRoleRequest()
         assertEquals(ACTION_REQUEST_ROLE, explainerRequest.action)
         assertEquals(
             "the role request must not carry NEW_TASK",
@@ -123,18 +113,17 @@ class DefaultHomeRealRoleFlowTest {
             explainerRequest.flags and Intent.FLAG_ACTIVITY_NEW_TASK,
         )
 
-        home.cancelRoleRequest(explainerRequest)
-        assertEquals(Settings.ACTION_HOME_SETTINGS, home.awaitStartedIntent().action)
+        launcher.cancelRoleRequest(explainerRequest)
+        assertEquals(Settings.ACTION_HOME_SETTINGS, launcher.awaitStartedIntent().action)
 
         // Reach the same action from the Settings row: it must use the activity
         // launch too, not the old application-context launch with NEW_TASK.
-        home.dispatch(KeyEvent.KEYCODE_BACK)
-        home.awaitGrid()
-        home.dispatch(KeyEvent.KEYCODE_STAR)
-        home.awaitDefaultHomeSettings()
+        launcher.press(KeyEvent.KEYCODE_BACK)
+        launcher.home.awaitTile()
+        launcher.settings.openToDefaultHome()
 
-        home.dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
-        val settingsRequest = home.awaitRoleRequest()
+        launcher.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        val settingsRequest = launcher.awaitRoleRequest()
         assertEquals(ACTION_REQUEST_ROLE, settingsRequest.action)
         assertEquals(
             "the Settings row must use the same activity-scoped launch",
@@ -142,24 +131,24 @@ class DefaultHomeRealRoleFlowTest {
             settingsRequest.flags and Intent.FLAG_ACTIVITY_NEW_TASK,
         )
 
-        home.cancelRoleRequest(settingsRequest)
-        assertEquals(Settings.ACTION_HOME_SETTINGS, home.awaitStartedIntent().action)
+        launcher.cancelRoleRequest(settingsRequest)
+        assertEquals(Settings.ACTION_HOME_SETTINGS, launcher.awaitStartedIntent().action)
     }
 
     @Test
     fun `a ROM without the role dialog falls back to the home settings screen`() {
-        home.awaitExplainer()
+        launcher.defaultHome.awaitExplainer()
         shadowOf(roleManager()).removeAvailableRole(RoleManager.ROLE_HOME)
 
-        home.dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
+        launcher.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
-        val started = home.awaitStartedIntent()
+        val started = launcher.awaitStartedIntent()
         assertEquals(Settings.ACTION_HOME_SETTINGS, started.action)
     }
 
     @Test
     fun `a ROM with neither the role dialog nor home settings opens the settings app`() {
-        home.awaitExplainer()
+        launcher.defaultHome.awaitExplainer()
         shadowOf(roleManager()).removeAvailableRole(RoleManager.ROLE_HOME)
         // The production chain treats a refused start as failure, so make
         // Robolectric enforce resolution and give only the last-resort intent a
@@ -167,69 +156,71 @@ class DefaultHomeRealRoleFlowTest {
         shadowOf(application()).checkActivities(true)
         addResolver(Intent(Settings.ACTION_SETTINGS))
 
-        home.dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
+        launcher.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
-        val started = home.awaitStartedIntent()
+        val started = launcher.awaitStartedIntent()
         assertEquals(Settings.ACTION_SETTINGS, started.action)
     }
 
     @Test
     fun `the Not now row leaves the explainer`() {
-        home.awaitExplainer()
+        launcher.defaultHome.awaitExplainer()
 
-        home.clickNotNow()
+        launcher.defaultHome.clickNotNow()
 
-        home.awaitGrid()
+        launcher.home.awaitTile()
     }
 
     @Test
     fun `the explainer hides the hint bar when only obvious actions exist`() {
-        home.awaitExplainer()
+        launcher.defaultHome.awaitExplainer()
 
-        home.assertExplainerHintsHidden()
+        launcher.defaultHome.assertExplainerHintsHidden()
     }
 
     @Test
     fun `Back at the root without the home role finishes the app`() {
-        home.awaitExplainer()
+        launcher.defaultHome.awaitExplainer()
 
         // The explainer was pushed over the grid, so the first Back dismisses it.
-        home.dispatch(KeyEvent.KEYCODE_BACK)
-        home.awaitGrid()
+        launcher.press(KeyEvent.KEYCODE_BACK)
+        launcher.home.awaitTile()
 
         // Now at the root and not the home app: Back behaves like any app. The
         // held-role half asserts the opposite and is mutation-proven in
         // HomeGridFlowTest; this is the branch that must close the activity.
-        val finishing = home.backAtRootAndReadFinishing()
+        val finishing = launcher.runOnUiThread {
+            launcher.activity.dispatchKey(KeyEvent.KEYCODE_BACK)
+            launcher.activity.isFinishing
+        }
         assertTrue("Back at the root without the role must finish", finishing)
     }
 
     @Test
     fun `a held OK on the explainer asks for the role once`() {
-        home.awaitExplainer()
+        launcher.defaultHome.awaitExplainer()
 
         // A real hold: DOWN(0), DOWN(1..3), UP. The repeat guard must let only
         // the initial press through.
-        home.holdExplainerOk(repeats = 3)
+        launcher.hold(KeyEvent.KEYCODE_DPAD_CENTER, repeats = 3)
 
-        val started = home.awaitStartedIntents()
+        val started = launcher.awaitStartedIntents()
         assertEquals("a held OK must request the role exactly once", 1, started.size)
         assertEquals(ACTION_REQUEST_ROLE, started.single().action)
     }
 
     @Test
     fun `the settings row asks the real role for the default home`() {
-        home.awaitExplainer()
-        home.dispatch(KeyEvent.KEYCODE_BACK)
-        home.awaitGrid()
+        launcher.defaultHome.awaitExplainer()
+        launcher.press(KeyEvent.KEYCODE_BACK)
+        launcher.home.awaitTile()
 
-        home.dispatch(KeyEvent.KEYCODE_STAR)
-        home.awaitDefaultHomeSettings()
+        launcher.settings.openToDefaultHome()
 
         // Row 1 owns focus on entry; OK requests the role.
-        home.dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
+        launcher.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
-        val started = home.awaitStartedIntent()
+        val started = launcher.awaitStartedIntent()
         assertEquals(ACTION_REQUEST_ROLE, started.action)
         assertEquals(RoleManager.ROLE_HOME, started.getStringExtra(EXTRA_ROLE_NAME))
     }

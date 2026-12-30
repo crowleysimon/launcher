@@ -3,9 +3,9 @@ package com.crowleysimon.launcher
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import androidx.test.core.app.ApplicationProvider
-import com.crowleysimon.launcher.apps.AppEntry
 import com.crowleysimon.launcher.testing.TestDoubles
-import com.crowleysimon.launcher.testing.robots.storage.PrivacyRulesFlowRobot
+import com.crowleysimon.launcher.testing.robots.HomeActivityRobot
+import com.crowleysimon.launcher.testing.robots.testApp
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -37,24 +37,14 @@ class PrivacyRulesFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val composeRule = PrivacyRulesFlowRobot()
+    val launcher = HomeActivityRobot()
 
     @Before
     fun setUp() {
         hiltRule.inject()
-        TestDoubles.packageSource.entries = listOf(
-            AppEntry(
-                packageName = "com.example.camera",
-                activityName = "com.example.camera.Main",
-                label = "Camera",
-                versionCode = 1L,
-                isSystem = false,
-                launchIntent = android.content.Intent()
-                    .setClassName("com.example.camera", "com.example.camera.Main"),
-            ),
-        )
+        TestDoubles.packageSource.entries = listOf(testApp("com.example.camera", "Camera"))
         TestDoubles.packageSource.notifyChange()
-        composeRule.awaitTag("tile-0")
+        launcher.home.awaitTile()
     }
 
     @After

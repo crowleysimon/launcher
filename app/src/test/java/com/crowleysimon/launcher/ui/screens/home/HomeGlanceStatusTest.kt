@@ -2,9 +2,18 @@ package com.crowleysimon.launcher.ui.screens.home
 
 import android.content.Context
 import android.content.Intent
+import android.view.KeyEvent
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ApplicationProvider
+import com.crowleysimon.family.ui.components.LocalFamilyHintBarStyle
 import com.crowleysimon.launcher.apps.AppEntry
 import com.crowleysimon.launcher.apps.InstalledAppsRepository
+import com.crowleysimon.launcher.settings.HintBarStyle
 import com.crowleysimon.launcher.settings.SettingsStore
 import com.crowleysimon.launcher.testing.FakeAppLauncher
 import com.crowleysimon.launcher.testing.FakeGlanceStatusRepository
@@ -31,7 +40,7 @@ import org.robolectric.annotation.Config
 @Config(qualifiers = "w480dp-h640dp")
 class HomeGlanceStatusTest {
     @get:Rule val mainRule = MainDispatcherRule()
-    @get:Rule val home = HomeRobot()
+    @get:Rule val compose = createComposeRule()
 
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private val source = FakePackageSource()
@@ -75,31 +84,46 @@ class HomeGlanceStatusTest {
     private fun setContent() {
         navigator = Navigator()
         controller = AppController(navigator)
-        home.showScreen(navigator, controller, viewModel, 5_000L)
+        compose.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(LocalFamilyHintBarStyle provides HintBarStyle.DEFAULT.toFamily()) {
+                    HomeScreen(
+                        navigator = navigator,
+                        controller = controller,
+                        viewModel = viewModel,
+                    )
+                }
+            }
+        }
+        compose.waitUntil(5_000L) { viewModel.state.value.slots.firstOrNull()?.entry != null }
+        compose.waitForIdle()
     }
 
     @Test
     fun `status strip is hidden when empty and shown when populated without stealing focus`() {
         setContent()
 
-        home.assertGlanceStatusDoesNotExist()
-        home.assertTileSelected(0)
+        compose.onNodeWithTag("home-glance-status").assertDoesNotExist()
+        compose.onNodeWithTag("tile-0").assertIsSelected()
 
         glance.flow.value = "18° · Timer 04:30 · Call vet"
-        home.waitUntil(5_000L) { viewModel.state.value.glanceStatus != null }
-        home.waitForIdle()
+        compose.waitUntil(5_000L) { viewModel.state.value.glanceStatus != null }
+        compose.waitForIdle()
 
-        home.assertGlanceStatusExists()
-        home.assertTextExists("18° · Timer 04:30 · Call vet")
-        home.assertTileSelected(0)
+        compose.onNodeWithTag("home-glance-status").assertExists()
+        compose.onNodeWithText("18° · Timer 04:30 · Call vet").assertExists()
+        compose.onNodeWithTag("tile-0").assertIsSelected()
 
         // D-pad movement still operates on the 9 home slots without losing focus to the strip.
-        home.moveFocusRight(controller)
-        home.assertTileSelected(1)
+        compose.runOnIdle {
+            controller.handleDpad(KeyEvent.KEYCODE_DPAD_RIGHT, firstPress = true)
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("tile-1").assertIsSelected()
 
         glance.flow.value = null
-        home.waitUntil(5_000L) { viewModel.state.value.glanceStatus == null }
-        home.waitForIdle()
-        home.assertGlanceStatusDoesNotExist()
+        compose.waitUntil(5_000L) { viewModel.state.value.glanceStatus == null }
+        compose.waitForIdle()
+        compose.onNodeWithTag("home-glance-status").assertDoesNotExist()
     }
 }

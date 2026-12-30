@@ -1,10 +1,10 @@
 package com.crowleysimon.launcher
 
 import android.provider.Settings
+import android.view.KeyEvent
 import com.crowleysimon.launcher.testing.FakeHomeRole
 import com.crowleysimon.launcher.testing.TestDoubles
-import com.crowleysimon.launcher.testing.robots.LauncherAppRobot
-import com.crowleysimon.launcher.testing.robots.defaulthome.DefaultHomeFlowRobot
+import com.crowleysimon.launcher.testing.robots.HomeActivityRobot
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -34,9 +34,7 @@ class DefaultHomeFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val composeRule = LauncherAppRobot()
-
-    private val home = DefaultHomeFlowRobot(composeRule)
+    val launcher = HomeActivityRobot()
 
     @Before
     fun setUp() {
@@ -49,25 +47,30 @@ class DefaultHomeFlowTest {
         TestDoubles.reset()
     }
 
+    private fun pressExplainerOkAndAwaitLaunch() {
+        launcher.pressRaw(KeyEvent.KEYCODE_DPAD_CENTER)
+        launcher.awaitAppLaunch()
+    }
+
     @Test
     fun `a cold start without the role explains how to set it`() {
-        home.awaitExplainer()
+        launcher.defaultHome.awaitExplainer()
     }
 
     @Test
     fun `granting the role pops back to the grid`() {
-        home.awaitExplainer()
+        launcher.defaultHome.awaitExplainer()
 
-        home.grantHomeRole()
+        launcher.runOnUiThread { TestDoubles.homeRole.setHeld(true) }
 
-        home.awaitGrid()
+        launcher.home.awaitTile()
     }
 
     @Test
     fun `OK on the explainer asks for the role`() {
-        home.awaitExplainer()
+        launcher.defaultHome.awaitExplainer()
 
-        home.pressExplainerOkAndAwaitLaunch()
+        pressExplainerOkAndAwaitLaunch()
 
         assertEquals(FakeHomeRole.REQUEST_ACTION, TestDoubles.appLauncher.launched.single().action)
         assertEquals(1, TestDoubles.homeRole.requestCount)
@@ -75,20 +78,20 @@ class DefaultHomeFlowTest {
 
     @Test
     fun `a missing role dialog falls back to the home settings screen`() {
-        home.awaitExplainer()
+        launcher.defaultHome.awaitExplainer()
         TestDoubles.homeRole.intent = null
 
-        home.pressExplainerOkAndAwaitLaunch()
+        pressExplainerOkAndAwaitLaunch()
 
         assertEquals(Settings.ACTION_HOME_SETTINGS, TestDoubles.appLauncher.launched.single().action)
     }
 
     @Test
     fun `an unavailable role goes straight to the home settings screen`() {
-        home.awaitExplainer()
+        launcher.defaultHome.awaitExplainer()
         TestDoubles.homeRole.canRequest = false
 
-        home.pressExplainerOkAndAwaitLaunch()
+        pressExplainerOkAndAwaitLaunch()
 
         assertEquals(Settings.ACTION_HOME_SETTINGS, TestDoubles.appLauncher.launched.single().action)
         assertEquals(0, TestDoubles.homeRole.requestCount)
@@ -96,19 +99,19 @@ class DefaultHomeFlowTest {
 
     @Test
     fun `the last resort opens the settings app`() {
-        home.awaitExplainer()
+        launcher.defaultHome.awaitExplainer()
         TestDoubles.homeRole.canRequest = false
         TestDoubles.appLauncher.failActions = setOf(Settings.ACTION_HOME_SETTINGS)
 
-        home.pressExplainerOkAndAwaitLaunch()
+        pressExplainerOkAndAwaitLaunch()
 
         assertEquals(Settings.ACTION_SETTINGS, TestDoubles.appLauncher.launched.single().action)
     }
 
     @Test
     fun `the explainer offers the role, later and manual settings actions`() {
-        home.awaitExplainer()
+        launcher.defaultHome.awaitExplainer()
 
-        home.awaitExplainerActions()
+        launcher.defaultHome.awaitExplainerActions()
     }
 }

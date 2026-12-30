@@ -3,7 +3,6 @@ package com.crowleysimon.launcher
 import android.content.Intent
 import android.provider.Settings
 import android.view.KeyEvent
-import com.crowleysimon.launcher.apps.AppEntry
 import com.crowleysimon.launcher.notifications.FilteredNotification
 import com.crowleysimon.launcher.notifications.NotificationLog
 import com.crowleysimon.launcher.settings.SettingsStore
@@ -11,9 +10,9 @@ import com.crowleysimon.launcher.testing.FakeNotificationAccess
 import com.crowleysimon.launcher.testing.RealAppLauncherRule
 import com.crowleysimon.launcher.testing.RealNotificationLogRule
 import com.crowleysimon.launcher.testing.TestDoubles
-import com.crowleysimon.launcher.testing.robots.LauncherAppRobot
-import com.crowleysimon.launcher.testing.robots.role.RealLauncherRobot
 import com.crowleysimon.launcher.testing.onStore
+import com.crowleysimon.launcher.testing.robots.HomeActivityRobot
+import com.crowleysimon.launcher.testing.robots.testApp
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -52,15 +51,15 @@ class RealLauncherFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 3)
-    val composeRule = LauncherAppRobot()
-
-    private val flow = RealLauncherRobot(composeRule)
+    val launcher = HomeActivityRobot()
 
     @Inject
     lateinit var settings: SettingsStore
 
     @Inject
     lateinit var log: NotificationLog
+
+    private val pump = { launcher.waitForIdle() }
 
     init {
         // The log screen only renders rows while the listener grant is held.
@@ -71,12 +70,12 @@ class RealLauncherFlowTest {
     fun setUp() {
         hiltRule.inject()
         TestDoubles.packageSource.entries = listOf(
-            app(CAMERA, "Camera"),
-            app(CHAT, "Chat"),
-            app(MAPS, "Maps"),
+            testApp(CAMERA, "Camera"),
+            testApp(CHAT, "Chat"),
+            testApp(MAPS, "Maps"),
         )
         TestDoubles.packageSource.notifyChange()
-        flow.awaitHomeSetup()
+        launcher.home.awaitUnassigned()
     }
 
     @After
@@ -84,25 +83,14 @@ class RealLauncherFlowTest {
         TestDoubles.reset()
     }
 
-    private fun app(packageName: String, label: String) = AppEntry(
-        packageName = packageName,
-        activityName = "$packageName.Main",
-        label = label,
-        versionCode = 1L,
-        isSystem = false,
-        launchIntent = Intent().setClassName(packageName, "$packageName.Main"),
-    )
-
-    private val pump = { flow.waitForIdle() }
-
     @Test
     fun `OK on a filled tile starts the real app intent`() {
         onStore(pump) { settings.assignSlot(0, CAMERA) }
-        flow.awaitText("1. Camera")
+        launcher.home.awaitPinned(1, "Camera")
 
-        flow.dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
+        launcher.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
-        val started = flow.awaitStartedIntent()
+        val started = launcher.awaitStartedIntent()
         assertEquals(CAMERA, started.component?.packageName)
         // Launchers reset a resumed task; the production launcher's own flags.
         assertTrue(
@@ -115,54 +103,55 @@ class RealLauncherFlowTest {
     @Test
     fun `digit 3 starts the real app intent for its slot`() {
         onStore(pump) { settings.assignSlot(2, MAPS) }
-        flow.awaitText("3. Maps")
+        launcher.home.awaitPinned(3, "Maps")
 
-        flow.dispatch(KeyEvent.KEYCODE_3)
+        launcher.press(KeyEvent.KEYCODE_3)
 
-        val started = flow.awaitStartedIntent()
+        val started = launcher.awaitStartedIntent()
         assertEquals(MAPS, started.component?.packageName)
     }
 
     @Test
     fun `Call starts the real dialer intent`() {
-        flow.dispatch(KeyEvent.KEYCODE_CALL)
+        launcher.press(KeyEvent.KEYCODE_CALL)
 
-        val started = flow.awaitStartedIntent()
+        val started = launcher.awaitStartedIntent()
         assertEquals(Intent.ACTION_DIAL, started.action)
     }
 
     @Test
     fun `OK on a focused all-apps row starts the real app intent`() {
-        flow.openAllApps()
+        launcher.allApps.open()
 
         // Camera sorts first and owns the initial selection.
-        flow.dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
+        launcher.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
-        val started = flow.awaitStartedIntent()
+        val started = launcher.awaitStartedIntent()
         assertEquals(CAMERA, started.component?.packageName)
     }
 
     @Test
     fun `App info starts the real system details intent`() {
-        flow.openActions()
+        launcher.appActions.openFromAllApps()
 
         // Row 5 is App info.
-        flow.dispatch(KeyEvent.KEYCODE_5)
+        launcher.press(KeyEvent.KEYCODE_5)
 
-        val started = flow.awaitStartedIntent()
+        val started = launcher.awaitStartedIntent()
         assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, started.action)
         assertEquals("package:$CAMERA", started.data?.toString())
     }
 
     @Test
     fun `confirming the uninstall starts the real package delete intent`() {
-        flow.openActions()
+        launcher.appActions.openFromAllApps()
 
         // Row 6 is Uninstall; the confirm is its own window.
-        flow.dispatch(KeyEvent.KEYCODE_6)
-        flow.confirmUninstall()
+        launcher.press(KeyEvent.KEYCODE_6)
+        launcher.appActions.awaitUninstallConfirm()
+        launcher.appActions.confirmUninstallDialog()
 
-        val started = flow.awaitStartedIntent()
+        val started = launcher.awaitStartedIntent()
         assertEquals(Intent.ACTION_DELETE, started.action)
         assertEquals("package:$CAMERA", started.data?.toString())
     }
@@ -172,16 +161,16 @@ class RealLauncherFlowTest {
         // Written straight to the real log with no remembered PendingIntent, as
         // a notification from before the process started would be.
         onStore(pump) { log.record(FilteredNotification("orphan", CHAT, "Standup?", null, 1L)) }
-        flow.awaitText("Filtered (1)")
+        launcher.notificationLog.awaitBadge(1)
 
-        flow.dispatch(KeyEvent.KEYCODE_0)
-        flow.awaitText("Standup?")
-        flow.dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
+        launcher.press(KeyEvent.KEYCODE_0)
+        launcher.notificationLog.awaitEntry("Standup?")
+        launcher.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
-        val started = flow.awaitStartedIntent()
+        val started = launcher.awaitStartedIntent()
         assertEquals(CHAT, started.component?.packageName)
         // Opening the fallback removes the entry from the real log.
-        flow.awaitText("No filtered notifications")
+        launcher.notificationLog.awaitNoFilteredNotifications()
     }
 
     private companion object {

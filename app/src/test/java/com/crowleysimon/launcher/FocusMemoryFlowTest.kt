@@ -5,9 +5,9 @@ import com.crowleysimon.launcher.notifications.FilteredNotification
 import com.crowleysimon.launcher.settings.SettingsStore
 import com.crowleysimon.launcher.testing.FakeNotificationAccess
 import com.crowleysimon.launcher.testing.TestDoubles
-import com.crowleysimon.launcher.testing.robots.LauncherAppRobot
-import com.crowleysimon.launcher.testing.robots.homeactivity.HomeActivityRobot
-import com.crowleysimon.launcher.testing.robots.homeactivity.testApp
+import com.crowleysimon.launcher.testing.onStore
+import com.crowleysimon.launcher.testing.robots.HomeActivityRobot
+import com.crowleysimon.launcher.testing.robots.testApp
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -37,12 +37,12 @@ class FocusMemoryFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val app = LauncherAppRobot()
+    val launcher = HomeActivityRobot()
 
     @Inject
     lateinit var settings: SettingsStore
 
-    private val launcher = HomeActivityRobot(app)
+    private val pump = { launcher.waitForIdle() }
 
     init {
         TestDoubles.notificationAccess = FakeNotificationAccess(initialGranted = true)
@@ -51,10 +51,11 @@ class FocusMemoryFlowTest {
     @Before
     fun setUp() {
         hiltRule.inject()
-        launcher.givenApps(
+        TestDoubles.packageSource.entries = listOf(
             testApp(CAMERA, "Camera"),
             testApp(MAPS, "Maps"),
         )
+        TestDoubles.packageSource.notifyChange()
         launcher.home.awaitTile()
     }
 
@@ -119,7 +120,10 @@ class FocusMemoryFlowTest {
 
     @Test
     fun `hidden apps resets its focused row after being popped`() {
-        launcher.store.hide(settings, CAMERA, MAPS)
+        onStore(pump) {
+            settings.hide(CAMERA)
+            settings.hide(MAPS)
+        }
 
         launcher.settings.open()
         launcher.press(KeyEvent.KEYCODE_2)
@@ -161,14 +165,14 @@ class FocusMemoryFlowTest {
         launcher.notificationLog.awaitBadge(2)
 
         launcher.press(KeyEvent.KEYCODE_0)
-        launcher.notificationLog.awaitSender("Ada")
+        launcher.notificationLog.awaitEntry("Ada")
         launcher.press(KeyEvent.KEYCODE_DPAD_DOWN)
         launcher.notificationLog.assertBodySelected("Standup?")
 
         launcher.press(KeyEvent.KEYCODE_BACK)
         launcher.home.awaitTile()
         launcher.press(KeyEvent.KEYCODE_0)
-        launcher.notificationLog.awaitSender("Ada")
+        launcher.notificationLog.awaitEntry("Ada")
 
         launcher.notificationLog.assertBodySelected("Lunch?")
     }

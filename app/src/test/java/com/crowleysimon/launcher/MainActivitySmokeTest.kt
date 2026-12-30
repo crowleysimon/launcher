@@ -1,7 +1,9 @@
 package com.crowleysimon.launcher
 
 import android.view.WindowManager
-import com.crowleysimon.launcher.testing.robots.actions.MainActivitySmokeRobot
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -21,7 +23,7 @@ class MainActivitySmokeTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val mainActivity = MainActivitySmokeRobot()
+    val composeRule = createAndroidComposeRule<MainActivity>()
 
     @Before
     fun setUp() {
@@ -30,12 +32,13 @@ class MainActivitySmokeTest {
 
     @Test
     fun `the activity renders the home screen`() {
-        mainActivity.assertHomeRendered()
+        composeRule.waitUntilExactlyOneExists(hasTestTag("tile-0"), 5_000)
+        composeRule.onNodeWithText("All apps").assertExists()
     }
 
     @Test
     fun `the window asks the system to show the wallpaper behind it`() {
-        val flags = mainActivity.windowFlags()
+        val flags = composeRule.activity.window.attributes.flags
 
         assertTrue(flags and WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER != 0)
     }

@@ -1,10 +1,9 @@
 package com.crowleysimon.launcher
 
-import android.content.Intent
 import android.view.KeyEvent
-import com.crowleysimon.launcher.apps.AppEntry
 import com.crowleysimon.launcher.testing.TestDoubles
-import com.crowleysimon.launcher.testing.robots.storage.CatalogueRefreshFlowRobot
+import com.crowleysimon.launcher.testing.robots.HomeActivityRobot
+import com.crowleysimon.launcher.testing.robots.testApp
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -30,18 +29,18 @@ class CatalogueRefreshFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val composeRule = CatalogueRefreshFlowRobot()
+    val launcher = HomeActivityRobot()
 
     @Before
     fun setUp() {
         hiltRule.inject()
         TestDoubles.packageSource.entries = listOf(
-            app("com.example.launcher", "Launcher"),
-            app("com.example.camera", "Camera"),
+            testApp("com.example.launcher", "Launcher"),
+            testApp("com.example.camera", "Camera"),
         )
         TestDoubles.packageSource.notifyChange()
-        composeRule.waitForIdle()
-        composeRule.awaitTag("tile-0")
+        launcher.waitForIdle()
+        launcher.home.awaitTile()
     }
 
     @After
@@ -49,62 +48,50 @@ class CatalogueRefreshFlowTest {
         TestDoubles.reset()
     }
 
-    private fun app(packageName: String, label: String) = AppEntry(
-        packageName = packageName,
-        activityName = "$packageName.Main",
-        label = label,
-        versionCode = 1L,
-        isSystem = false,
-        launchIntent = Intent().setClassName(packageName, "$packageName.Main"),
-    )
-
     @Test
     fun `an install while the list is open adds the app`() {
-        composeRule.press(KeyEvent.KEYCODE_POUND)
-        composeRule.awaitText("Type digits to search")
+        launcher.allApps.open()
 
         TestDoubles.packageSource.entries = TestDoubles.packageSource.entries +
-            app("com.example.maps", "Maps")
+            testApp("com.example.maps", "Maps")
         TestDoubles.packageSource.notifyChange()
 
-        composeRule.awaitText("Maps")
+        launcher.allApps.awaitApp("Maps")
     }
 
     @Test
     fun `an uninstall while home is visible leaves a safe placeholder`() {
         // Pin Camera to slot 1 through the real assign flow.
-        composeRule.press(KeyEvent.KEYCODE_DPAD_CENTER)
-        composeRule.awaitText("Slot 1 · Choose an app")
-        composeRule.press(KeyEvent.KEYCODE_2)
-        composeRule.press(KeyEvent.KEYCODE_2)
-        composeRule.awaitText("Camera")
-        composeRule.press(KeyEvent.KEYCODE_DPAD_CENTER)
-        composeRule.awaitTag("tile-0")
-        composeRule.awaitText("1. Camera")
+        launcher.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        launcher.slotPicker.awaitSlot(1)
+        launcher.typeDigits("22")
+        launcher.allApps.awaitApp("Camera")
+        launcher.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        launcher.home.awaitTile()
+        launcher.home.awaitPinned(1, "Camera")
 
         // The app vanishes (uninstall/disable) while Home is showing.
         TestDoubles.packageSource.entries = TestDoubles.packageSource.entries
             .filterNot { it.packageName == "com.example.camera" }
         TestDoubles.packageSource.notifyChange()
-        composeRule.awaitNoText("Camera", substring = true)
+        launcher.home.awaitLabelGone("Camera")
 
         // Slot 1 now renders placeholders and pressing 1 must not crash or launch.
-        composeRule.assertTextCount("Assign", 9, substring = true)
-        composeRule.press(KeyEvent.KEYCODE_1)
+        launcher.home.assertAssignSlotCount(9)
+        launcher.press(KeyEvent.KEYCODE_1)
         assertTrue(TestDoubles.appLauncher.launched.isEmpty())
-        composeRule.awaitTag("tile-0")
+        launcher.home.awaitTile()
     }
 
     @Test
     fun `typing through a refresh keeps the query`() {
-        composeRule.press(KeyEvent.KEYCODE_POUND)
-        composeRule.awaitText("Type digits to search")
+        launcher.allApps.open()
 
-        composeRule.press(KeyEvent.KEYCODE_5)
+        launcher.press(KeyEvent.KEYCODE_5)
         TestDoubles.packageSource.notifyChange()
-        composeRule.press(KeyEvent.KEYCODE_2)
+        launcher.press(KeyEvent.KEYCODE_2)
 
-        composeRule.awaitText("52")
-        composeRule.awaitText("Launcher")
+        launcher.allApps.awaitQuery("52")
+        launcher.allApps.awaitApp("Launcher")
     }
 }

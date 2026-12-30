@@ -3,9 +3,8 @@ package com.crowleysimon.launcher
 import android.view.KeyEvent
 import com.crowleysimon.launcher.apps.InstalledAppsRepository
 import com.crowleysimon.launcher.testing.TestDoubles
-import com.crowleysimon.launcher.testing.robots.LauncherAppRobot
-import com.crowleysimon.launcher.testing.robots.homeactivity.HomeActivityRobot
-import com.crowleysimon.launcher.testing.robots.homeactivity.testApp
+import com.crowleysimon.launcher.testing.robots.HomeActivityRobot
+import com.crowleysimon.launcher.testing.robots.testApp
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -33,20 +32,19 @@ class HomeFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val app = LauncherAppRobot()
+    val launcher = HomeActivityRobot()
 
     @Inject
     lateinit var repository: InstalledAppsRepository
 
-    private val launcher = HomeActivityRobot(app)
-
     @Before
     fun setUp() {
         hiltRule.inject()
-        launcher.givenApps(
+        TestDoubles.packageSource.entries = listOf(
             testApp("com.example.launcher", "Launcher"),
             testApp("com.example.camera", "Camera"),
         )
+        TestDoubles.packageSource.notifyChange()
         launcher.waitForIdle()
     }
 
@@ -77,7 +75,7 @@ class HomeFlowTest {
 
         launcher.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
-        launcher.waitUntil(5_000) { TestDoubles.appLauncher.launched.isNotEmpty() }
+        launcher.awaitAppLaunch()
         assertEquals(
             "com.example.launcher",
             TestDoubles.appLauncher.launched.first().component?.packageName,
@@ -232,7 +230,7 @@ class HomeFlowTest {
         // the stateIn hops, so settle briefly before the negative assertion
         // (which can only false-pass, guidelines §13).
         launcher.waitUntil(5_000) { repository.failed.value }
-        launcher.settleForNegativeAssertion()
+        launcher.settle()
         assertTrue(
             "the last good list must survive a failed query",
             repository.entries.value.any { it.packageName == "com.example.camera" },

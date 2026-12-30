@@ -1,19 +1,18 @@
 package com.crowleysimon.launcher
 
-import android.content.Intent
 import android.view.KeyEvent
-import com.crowleysimon.launcher.apps.AppEntry
 import com.crowleysimon.launcher.notifications.FilteredNotification
+import com.crowleysimon.launcher.notifications.NotificationLog
 import com.crowleysimon.launcher.testing.FakeNotificationAccess
 import com.crowleysimon.launcher.testing.RealNotificationLogRule
 import com.crowleysimon.launcher.testing.TestDoubles
 import com.crowleysimon.launcher.testing.onStore
-import com.crowleysimon.launcher.testing.robots.storage.LogCapFlowRobot
+import com.crowleysimon.launcher.testing.robots.HomeActivityRobot
+import com.crowleysimon.launcher.testing.robots.testApp
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
 import javax.inject.Inject
-import com.crowleysimon.launcher.notifications.NotificationLog
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -38,10 +37,12 @@ class LogCapFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 2)
-    val composeRule = LogCapFlowRobot()
+    val launcher = HomeActivityRobot()
 
     @Inject
     lateinit var log: NotificationLog
+
+    private val pump = { launcher.waitForIdle() }
 
     init {
         TestDoubles.notificationAccess = FakeNotificationAccess(initialGranted = true)
@@ -50,26 +51,15 @@ class LogCapFlowTest {
     @Before
     fun setUp() {
         hiltRule.inject()
-        TestDoubles.packageSource.entries = listOf(app(CHAT, "Chat"))
+        TestDoubles.packageSource.entries = listOf(testApp(CHAT, "Chat"))
         TestDoubles.packageSource.notifyChange()
-        composeRule.awaitTag("tile-0")
+        launcher.home.awaitTile()
     }
 
     @After
     fun tearDown() {
         TestDoubles.reset()
     }
-
-    private fun app(packageName: String, label: String) = AppEntry(
-        packageName = packageName,
-        activityName = "$packageName.main",
-        label = label,
-        versionCode = 1L,
-        isSystem = false,
-        launchIntent = Intent().setClassName(packageName, "$packageName.main"),
-    )
-
-    private val pump = { composeRule.waitForIdle() }
 
     @Test
     fun `the real log keeps at most fifty entries and shows the newest first`() {
@@ -88,11 +78,11 @@ class LogCapFlowTest {
         }
 
         // 51 records, 50 kept: the oldest fell off.
-        composeRule.awaitText("Filtered (50)")
+        launcher.notificationLog.awaitBadge(50)
 
-        composeRule.press(KeyEvent.KEYCODE_0)
-        composeRule.awaitText("Title 50")
-        composeRule.awaitText("Title 49")
+        launcher.press(KeyEvent.KEYCODE_0)
+        launcher.notificationLog.awaitEntry("Title 50")
+        launcher.notificationLog.awaitEntry("Title 49")
     }
 
     @Test
@@ -104,12 +94,12 @@ class LogCapFlowTest {
         }
 
         // Three writes, two distinct keys.
-        composeRule.awaitText("Filtered (2)")
+        launcher.notificationLog.awaitBadge(2)
 
-        composeRule.press(KeyEvent.KEYCODE_0)
-        composeRule.awaitText("One again")
-        composeRule.awaitText("Two")
-        composeRule.assertTextAbsent("One")
+        launcher.press(KeyEvent.KEYCODE_0)
+        launcher.notificationLog.awaitEntry("One again")
+        launcher.notificationLog.awaitEntry("Two")
+        launcher.notificationLog.assertEntryAbsent("One")
     }
 
     private companion object {

@@ -1,8 +1,20 @@
 package com.crowleysimon.launcher.ui.screens.home
 
 import android.content.Intent
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
 import com.crowleysimon.launcher.apps.AppEntry
+import com.crowleysimon.launcher.settings.HintBarStyle
+import com.crowleysimon.family.ui.components.LocalFamilyHintBarStyle
+import androidx.compose.runtime.CompositionLocalProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -14,7 +26,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w480dp-h640dp")
 class HomeContentTest {
-    @get:Rule val home = HomeRobot()
+    @get:Rule val compose = createComposeRule()
 
     private fun app(packageName: String, label: String) = AppEntry(
         packageName = packageName,
@@ -38,23 +50,42 @@ class HomeContentTest {
         focusedIndex: Int = 0,
         onActivate: (Int) -> Unit = {},
         onOpenLog: () -> Unit = {},
-    ) = home.showContent(state, focusedIndex, onActivate, onOpenLog)
+    ) {
+        compose.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(LocalFamilyHintBarStyle provides HintBarStyle.DEFAULT.toFamily()) {
+                    HomeContent(
+                        state = state,
+                        focusedIndex = focusedIndex,
+                        iconLoader = { null },
+                        onFocusChange = {},
+                        onActivate = onActivate,
+                        onLongPress = {},
+                        onOpenAllApps = {},
+                        onOpenSettings = {},
+                        onOpenDialer = {},
+                        onOpenLog = onOpenLog,
+                    )
+                }
+            }
+        }
+    }
 
     @Test
     fun `renders populated tiles and an assign placeholder for empty ones`() {
         setContent(HomeUiState(slots = slots(0 to phone)))
 
-        home.assertTextExists("1. Phone")
-        home.assertTextExists("2. Assign")
+        compose.onNodeWithText("1. Phone").assertExists()
+        compose.onNodeWithText("2. Assign").assertExists()
     }
 
     @Test
     fun `every slot shows its number`() {
         setContent(HomeUiState(slots = slots(0 to phone)))
 
-        home.assertTextExists("1. Phone")
+        compose.onNodeWithText("1. Phone").assertExists()
         (2..9).forEach { number ->
-            home.assertTextExists("$number. Assign")
+            compose.onNodeWithText("$number. Assign").assertExists()
         }
     }
 
@@ -62,14 +93,17 @@ class HomeContentTest {
     fun `tile icons are bigger than the old 44dp`() {
         setContent(HomeUiState(slots = slots(0 to phone)))
 
-        home.assertTileIconHeightAtLeast(0, 50.dp)
+        compose.onNodeWithTag("tile-icon-0", useUnmergedTree = true)
+            .assertHeightIsAtLeast(50.dp)
     }
 
     @Test
     fun `tile icons fill about three quarters of the tile width`() {
         setContent(HomeUiState(slots = slots(0 to phone)))
 
-        val (icon, tile) = home.tileAndIconSize(0)
+        val icon = compose.onNodeWithTag("tile-icon-0", useUnmergedTree = true)
+            .fetchSemanticsNode().size
+        val tile = compose.onNodeWithTag("tile-0").fetchSemanticsNode().size
 
         // The icon asks for 75% of the tile's inner width; allow for the padding.
         assertTrue("icon=${icon.width} tile=${tile.width}", icon.width >= tile.width * 0.65f)
@@ -79,8 +113,11 @@ class HomeContentTest {
     fun `the label sits directly under its icon`() {
         setContent(HomeUiState(slots = slots(0 to phone)))
 
-        val (icon, label) = home.tileAndLabelBounds(0)
-        val maxGap = home.pixelWidth(8.dp)
+        val icon = compose.onNodeWithTag("tile-icon-0", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        val label = compose.onNodeWithTag("tile-label-0", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        val maxGap = with(compose.density) { 8.dp.toPx() }
 
         assertTrue("gap=${label.top - icon.bottom} max=$maxGap", label.top - icon.bottom <= maxGap)
     }
@@ -96,8 +133,14 @@ class HomeContentTest {
             ),
         )
 
-        val (longIcon, longLabel) = home.tileAndLabelBounds(0)
-        val (shortIcon, shortLabel) = home.tileAndLabelBounds(1)
+        val longIcon = compose.onNodeWithTag("tile-icon-0", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        val shortIcon = compose.onNodeWithTag("tile-icon-1", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        val longLabel = compose.onNodeWithTag("tile-label-0", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        val shortLabel = compose.onNodeWithTag("tile-label-1", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
 
         assertEquals(longIcon.top, shortIcon.top, 1f)
         assertEquals(longLabel.top, shortLabel.top, 1f)
@@ -107,7 +150,7 @@ class HomeContentTest {
     fun `the focused tile is marked selected`() {
         setContent(HomeUiState(slots = slots(0 to phone, 1 to app("com.a.maps", "Maps"))), focusedIndex = 1)
 
-        home.assertTileSelected(1)
+        compose.onNodeWithTag("tile-1").assertIsSelected()
     }
 
     @Test
@@ -115,16 +158,16 @@ class HomeContentTest {
         var activated = -1
         setContent(HomeUiState(slots = slots(0 to phone)), onActivate = { activated = it })
 
-        home.clickText("1. Phone")
-        home.runOnIdle { assertEquals(0, activated) }
+        compose.onNodeWithText("1. Phone").performClick()
+        compose.runOnIdle { assertEquals(0, activated) }
     }
 
     @Test
     fun `the hint bar offers all apps`() {
         setContent(HomeUiState(slots = slots(0 to phone)))
 
-        home.assertTextExists("All apps")
-        home.assertTextExists("Dialer")
+        compose.onNodeWithText("All apps").assertExists()
+        compose.onNodeWithText("Dialer").assertExists()
     }
 
     @Test
@@ -135,9 +178,9 @@ class HomeContentTest {
             onOpenLog = { opened = true },
         )
 
-        home.assertTextExists("Filtered (3)")
-        home.clickText("Filtered (3)")
-        home.runOnIdle { assertEquals(true, opened) }
+        compose.onNodeWithText("Filtered (3)").assertExists()
+        compose.onNodeWithText("Filtered (3)").performClick()
+        compose.runOnIdle { assertEquals(true, opened) }
     }
 
     @Test
@@ -150,17 +193,17 @@ class HomeContentTest {
 
         // Without a catch the label cannot name a count, but the log — and
         // the access grant it explains — must stay one press away.
-        home.assertTextDoesNotExist("Filtered (0)")
-        home.assertEmptyNotificationHintExists()
-        home.clickEmptyNotificationHint()
-        home.runOnIdle { assertEquals(true, opened) }
+        compose.onNodeWithText("Filtered (0)").assertDoesNotExist()
+        compose.onNode(hasText("0") and hasText("Notifications")).assertExists()
+        compose.onNode(hasText("0") and hasText("Notifications")).performClick()
+        compose.runOnIdle { assertEquals(true, opened) }
     }
 
     @Test
     fun `a dialer failure is shown`() {
         setContent(HomeUiState(slots = slots(0 to phone), dialerFailed = true))
 
-        home.assertTextExists("Couldn't open the dialer")
+        compose.onNodeWithText("Couldn't open the dialer").assertExists()
     }
 
     @Test
@@ -172,6 +215,6 @@ class HomeContentTest {
             ),
         )
 
-        home.assertTextExists("Couldn't open Phone")
+        compose.onNodeWithText("Couldn't open Phone").assertExists()
     }
 }

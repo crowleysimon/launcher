@@ -3,13 +3,14 @@ package com.crowleysimon.launcher
 import android.view.KeyEvent
 import com.crowleysimon.launcher.settings.SettingsStore
 import com.crowleysimon.launcher.testing.TestDoubles
-import com.crowleysimon.launcher.testing.robots.LauncherAppRobot
-import com.crowleysimon.launcher.testing.robots.homeactivity.HomeActivityRobot
-import com.crowleysimon.launcher.testing.robots.homeactivity.testApp
+import com.crowleysimon.launcher.testing.onStore
+import com.crowleysimon.launcher.testing.robots.HomeActivityRobot
+import com.crowleysimon.launcher.testing.robots.testApp
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
 import javax.inject.Inject
+import kotlinx.coroutines.flow.first
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -32,20 +33,21 @@ class AllAppsEdgesFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val app = LauncherAppRobot()
+    val launcher = HomeActivityRobot()
 
     @Inject
     lateinit var settings: SettingsStore
 
-    private val launcher = HomeActivityRobot(app)
+    private val pump = { launcher.waitForIdle() }
 
     @Before
     fun setUp() {
         hiltRule.inject()
-        launcher.givenApps(
+        TestDoubles.packageSource.entries = listOf(
             testApp(CAMERA, "Camera"),
             testApp(MAPS, "Google Maps"),
         )
+        TestDoubles.packageSource.notifyChange()
         launcher.home.awaitUnassigned()
     }
 
@@ -74,7 +76,7 @@ class AllAppsEdgesFlowTest {
         launcher.press(KeyEvent.KEYCODE_DPAD_CENTER)
         launcher.home.awaitPinned(3, "Camera")
 
-        assertEquals(CAMERA, launcher.store.slot(settings, 2))
+        assertEquals(CAMERA, onStore(pump) { settings.slots.first()[2] })
     }
 
     @Test
@@ -117,12 +119,12 @@ class AllAppsEdgesFlowTest {
 
     @Test
     fun `a custom label moves the app to its sort position`() {
-        launcher.store.setLabel(settings, MAPS, "Aerial")
+        onStore(pump) { settings.setLabel(MAPS, "Aerial") }
         launcher.allApps.open()
 
         // "Aerial" sorts before "Camera", so it owns the initial selection.
         launcher.allApps.awaitSelectedRow("Aerial")
-        assertEquals("Aerial", launcher.store.label(settings, MAPS))
+        assertEquals("Aerial", onStore(pump) { settings.labels.first()[MAPS] })
     }
 
     private companion object {

@@ -3,9 +3,8 @@ package com.crowleysimon.launcher
 import android.content.pm.ActivityInfo
 import android.view.KeyEvent
 import com.crowleysimon.launcher.testing.TestDoubles
-import com.crowleysimon.launcher.testing.robots.LauncherAppRobot
-import com.crowleysimon.launcher.testing.robots.homeactivity.HomeActivityRobot
-import com.crowleysimon.launcher.testing.robots.homeactivity.testApp
+import com.crowleysimon.launcher.testing.robots.HomeActivityRobot
+import com.crowleysimon.launcher.testing.robots.testApp
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -31,17 +30,16 @@ class StateRestorationFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val app = LauncherAppRobot()
-
-    private val launcher = HomeActivityRobot(app)
+    val launcher = HomeActivityRobot()
 
     @Before
     fun setUp() {
         hiltRule.inject()
-        launcher.givenApps(
+        TestDoubles.packageSource.entries = listOf(
             testApp(LAUNCHER, "Launcher"),
             testApp(CAMERA, "Camera"),
         )
+        TestDoubles.packageSource.notifyChange()
         launcher.home.awaitTile()
     }
 
@@ -81,7 +79,7 @@ class StateRestorationFlowTest {
     @Test
     fun freshStartLandsOnTheRoot() {
         launcher.home.assertTileExists()
-        launcher.allApps.assertSearchPromptDoesNotExist()
+        launcher.allApps.assertSearchPromptAbsent()
     }
 
     @Test

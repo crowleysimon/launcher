@@ -26,9 +26,9 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.crowleysimon.family.ui.components.DpadList
 import com.crowleysimon.family.ui.components.FocusableRow
-import com.crowleysimon.family.ui.components.Hint
-import com.crowleysimon.family.ui.components.HintBar
 import com.crowleysimon.family.ui.components.ScreenHeader
+import com.crowleysimon.family.ui.components.Softkey
+import com.crowleysimon.family.ui.components.SoftkeyBar
 import com.crowleysimon.family.ui.input.numberedSemantics
 import com.crowleysimon.family.ui.input.shortcutNumberFor
 import com.crowleysimon.launcher.R
@@ -181,26 +181,24 @@ fun SettingsContent(
                 }
             }
         }
-        HintBar(
-            hints = when (selected) {
-                4 -> buildList {
-                    add(Hint("◀▶", stringResource(R.string.hint_change), onClick = { onCycleStyle(1) }))
-                    if (state.canResetHintBarToFamily) {
-                        add(Hint("*", stringResource(R.string.hint_follow_family), onClick = onResetStyle))
-                    }
-                }
+        when (selected) {
+            4 -> SoftkeyBar(
+                left = Softkey("◀▶", stringResource(R.string.hint_change), onClick = { onCycleStyle(1) }),
+                center = if (state.canResetHintBarToFamily) {
+                    Softkey("*", stringResource(R.string.hint_follow_family), onClick = onResetStyle)
+                } else null,
+            )
 
-                5 -> listOf(
-                    Hint("◀▶", stringResource(R.string.hint_change), onClick = { onCycleDim(1) }),
-                )
+            5 -> SoftkeyBar(
+                left = Softkey("◀▶", stringResource(R.string.hint_change), onClick = { onCycleDim(1) }),
+            )
 
-                6 -> listOf(
-                    Hint("◀▶", stringResource(R.string.hint_change), onClick = { onCycleIconShape(1) }),
-                )
+            6 -> SoftkeyBar(
+                left = Softkey("◀▶", stringResource(R.string.hint_change), onClick = { onCycleIconShape(1) }),
+            )
 
-                else -> emptyList()
-            },
-        )
+            else -> SoftkeyBar()
+        }
     }
 }
 

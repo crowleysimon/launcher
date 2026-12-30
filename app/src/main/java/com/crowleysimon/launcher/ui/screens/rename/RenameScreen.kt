@@ -31,9 +31,9 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.crowleysimon.family.ui.components.Hint
-import com.crowleysimon.family.ui.components.HintBar
 import com.crowleysimon.family.ui.components.ScreenHeader
+import com.crowleysimon.family.ui.components.Softkey
+import com.crowleysimon.family.ui.components.SoftkeyBar
 import com.crowleysimon.family.ui.input.literalDigit
 import com.crowleysimon.launcher.R
 import com.crowleysimon.launcher.ui.nav.AppController
@@ -193,13 +193,11 @@ fun RenameContent(
             onTextChange(erased)
             onSelectionChange(state.selection.coerceIn(0, erased.length))
         }
-        HintBar(
-            hints = buildList {
-                add(Hint("OK", stringResource(R.string.hint_save), onClick = onSave))
-                if (!fieldEmpty) {
-                    add(Hint("Back", stringResource(R.string.hint_erase), onClick = erase))
-                }
-            },
+        SoftkeyBar(
+            center = Softkey("OK", stringResource(R.string.hint_save), onClick = onSave),
+            right = if (!fieldEmpty) {
+                Softkey("Back", stringResource(R.string.hint_erase), onClick = erase)
+            } else null,
             modifier = Modifier.testTag("rename-hint-bar"),
         )
     }

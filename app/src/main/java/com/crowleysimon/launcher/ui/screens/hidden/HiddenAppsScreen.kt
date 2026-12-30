@@ -22,9 +22,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.crowleysimon.family.ui.components.DpadList
 import com.crowleysimon.family.ui.components.EmptyState
-import com.crowleysimon.family.ui.components.Hint
-import com.crowleysimon.family.ui.components.HintBar
 import com.crowleysimon.family.ui.components.ScreenHeader
+import com.crowleysimon.family.ui.components.Softkey
+import com.crowleysimon.family.ui.components.SoftkeyBar
+import com.crowleysimon.family.ui.icons.FamilyIcons
 import com.crowleysimon.launcher.R
 import com.crowleysimon.launcher.apps.AppEntry
 import com.crowleysimon.launcher.apps.IconLoader
@@ -103,6 +104,7 @@ fun HiddenAppsContent(
         if (state.apps.isEmpty()) {
             EmptyState(
                 title = stringResource(R.string.hidden_empty),
+                icon = FamilyIcons.Close,
                 modifier = Modifier.weight(1f),
             )
         } else {
@@ -123,18 +125,14 @@ fun HiddenAppsContent(
                 )
             }
         }
-        HintBar(
-            hints = if (state.apps.isEmpty()) {
-                emptyList()
-            } else {
-                listOf(
-                    Hint(
-                        key = "OK",
-                        label = stringResource(R.string.hint_unhide),
-                        onClick = focusedEntry?.let { entry -> { onUnhide(entry) } },
-                    ),
+        SoftkeyBar(
+            center = if (state.apps.isNotEmpty()) {
+                Softkey(
+                    key = "OK",
+                    label = stringResource(R.string.hint_unhide),
+                    onClick = focusedEntry?.let { entry -> { onUnhide(entry) } },
                 )
-            },
+            } else null,
         )
     }
 }

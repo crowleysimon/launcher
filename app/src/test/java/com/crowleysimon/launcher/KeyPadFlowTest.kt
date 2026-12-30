@@ -326,7 +326,7 @@ class KeyPadFlowTest {
 
         dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
         composeRule.waitUntilExactlyOneExists(hasText("App actions"), 5_000)
-        composeRule.waitUntilExactlyOneExists(hasText("  Launcher"), 5_000)
+        composeRule.waitUntilExactlyOneExists(hasText("Launcher"), 5_000)
         // Slot 5 is Launcher, so this row can only belong to that package.
         composeRule.waitUntilExactlyOneExists(hasText("Remove from slot 5", substring = true), 5_000)
 

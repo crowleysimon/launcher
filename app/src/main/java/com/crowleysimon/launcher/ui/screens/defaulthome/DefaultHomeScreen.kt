@@ -18,8 +18,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.crowleysimon.family.ui.components.DpadList
 import com.crowleysimon.family.ui.components.FocusableRow
-import com.crowleysimon.family.ui.components.HintBar
 import com.crowleysimon.family.ui.components.ScreenHeader
+import com.crowleysimon.family.ui.components.SoftkeyBar
 import com.crowleysimon.launcher.R
 import com.crowleysimon.launcher.apps.AppLauncher
 import com.crowleysimon.launcher.ui.HomeRole
@@ -113,6 +113,6 @@ fun DefaultHomeContent(
                 )
             }
         }
-        HintBar(hints = emptyList())
+        SoftkeyBar()
     }
 }

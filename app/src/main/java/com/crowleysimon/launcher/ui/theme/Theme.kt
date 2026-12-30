@@ -6,16 +6,16 @@ import androidx.compose.ui.graphics.Color
 import com.crowleysimon.family.ui.theme.FamilyAccent
 import com.crowleysimon.family.ui.theme.FamilyTheme
 
-/** Cool Graphite hue shared with Settings so system chrome feels unified. */
+/** Cobalt accent palette from the family-ui v2 14-app hue map (§4.2). */
 val LauncherAccent = FamilyAccent(
-    lightPrimary = Color(0xFF4F5966),
+    lightPrimary = Color(0xFF2255D4),
     lightOnPrimary = Color(0xFFFFFFFF),
-    lightPrimaryContainer = Color(0xFFE2E6EC),
-    lightOnPrimaryContainer = Color(0xFF1C2128),
-    darkPrimary = Color(0xFFC0C7D1),
-    darkOnPrimary = Color(0xFF14191F),
-    darkPrimaryContainer = Color(0xFF2B323C),
-    darkOnPrimaryContainer = Color(0xFFDFE4EA),
+    lightPrimaryContainer = Color(0xFFE8EFFD),
+    lightOnPrimaryContainer = Color(0xFF0A1D4D),
+    darkPrimary = Color(0xFF79A5FF),
+    darkOnPrimary = Color(0xFF071226),
+    darkPrimaryContainer = Color(0xFF14223C),
+    darkOnPrimaryContainer = Color(0xFFDCE7FF),
 )
 
 @Composable

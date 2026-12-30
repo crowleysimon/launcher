@@ -133,12 +133,10 @@ class RenameScreenTest {
         setContent()
 
         compose.onNodeWithText(str(R.string.rename_title)).assertExists()
-        compose.onNodeWithText("  Camera").assertExists()
         compose.onNodeWithText(str(R.string.rename_field)).assertIsDisplayed()
         field().assertIsDisplayed()
-        // The header spells the same word with two leading spaces, so an exact
-        // match on the bare name can only be the field.
-        compose.onNodeWithText("Camera").assertIsDisplayed()
+        // Both the header subtitle and the prefilled field show "Camera".
+        compose.onAllNodesWithText("Camera").assertCountEquals(2)
     }
 
     @Test
@@ -147,7 +145,7 @@ class RenameScreenTest {
         setContent()
 
         // The header shows the installed name, the field the custom one.
-        compose.onNodeWithText("  Camera").assertExists()
+        compose.onNodeWithText("Camera").assertExists()
         compose.onNodeWithText("Snap").assertIsDisplayed()
     }
 
@@ -325,7 +323,7 @@ class RenameScreenTest {
         setContent("com.a.gone")
 
         compose.onNodeWithText(str(R.string.rename_title)).assertExists()
-        compose.onNodeWithText("  com.a.gone").assertExists()
+        compose.onAllNodesWithText("com.a.gone").assertCountEquals(2)
         compose.onNodeWithTag("hint-OK").assertIsDisplayed()
     }
 

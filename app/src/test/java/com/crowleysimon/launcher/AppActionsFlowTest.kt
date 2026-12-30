@@ -630,9 +630,9 @@ class AppActionsFlowTest {
         // The field is prefilled and the header's subtitle shows the installed
         // name, so the user edits from what exists rather than a blank field.
         composeRule.onNode(hasSetTextAction()).assertTextContains("Camera")
-        // The header subtitle carries two leading spaces (ScreenHeader), so it
-        // is its own node; waiting for it pins the header half too.
-        composeRule.waitUntilExactlyOneExists(hasText("  Camera"), 5_000)
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("Camera").fetchSemanticsNodes().size == 2
+        }
     }
 
     @Test

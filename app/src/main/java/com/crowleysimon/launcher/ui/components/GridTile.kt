@@ -1,6 +1,7 @@
 package com.crowleysimon.launcher.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -31,10 +32,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.crowleysimon.family.ui.icons.FamilyIcons
+import com.crowleysimon.family.ui.theme.FamilyMotion
 import com.crowleysimon.launcher.R
 import com.crowleysimon.launcher.ui.screens.home.HomeSlot
 import com.crowleysimon.launcher.ui.theme.HomePalette
@@ -58,10 +61,10 @@ fun GridTile(
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(10.dp)
     val borderColor by animateColorAsState(
         targetValue = if (focused) HomePalette.Accent else Color.Transparent,
-        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        animationSpec = FamilyMotion.fastSpec(),
         label = "tileBorder",
     )
     val density = LocalDensity.current
@@ -108,45 +111,63 @@ fun GridTile(
             if (heightBudget > 0.dp) heightBudget else (maxHeight - ICON_LABEL_GAP) / 2,
         ).coerceAtLeast(0.dp)
 
-        Column(
-            modifier = Modifier.fillMaxSize(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            val entry = slot.entry
-            if (entry != null) {
-                AppIcon(
-                    icon = icon,
-                    label = entry.label,
-                    size = iconSize,
-                    modifier = Modifier.testTag("tile-icon-${slot.index}"),
+        val entry = slot.entry
+        Box(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                if (entry != null) {
+                    AppIcon(
+                        icon = icon,
+                        label = entry.label,
+                        size = iconSize,
+                        modifier = Modifier.testTag("tile-icon-${slot.index}"),
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier.size(iconSize),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = FamilyIcons.Add,
+                            contentDescription = null,
+                            tint = HomePalette.MutedOnWallpaper,
+                            modifier = Modifier
+                                .size((iconSize * 0.45f).coerceIn(20.dp, 32.dp))
+                                .testTag("tile-add-${slot.index}"),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(ICON_LABEL_GAP))
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium.copy(shadow = textShadow),
+                    color = HomePalette.OnWallpaper,
+                    minLines = labelLines,
+                    maxLines = labelLines,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.testTag("tile-label-${slot.index}"),
                 )
-            } else {
+            }
+            if (focused) {
                 Box(
-                    modifier = Modifier.size(iconSize),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .size(17.dp)
+                        .background(HomePalette.Accent, RoundedCornerShape(4.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
-                        imageVector = FamilyIcons.Add,
-                        contentDescription = null,
-                        tint = HomePalette.MutedOnWallpaper,
-                        modifier = Modifier
-                            .size((iconSize * 0.45f).coerceIn(20.dp, 32.dp))
-                            .testTag("tile-add-${slot.index}"),
+                    Text(
+                        text = "${slot.index + 1}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = Color(0xFF071226),
+                        maxLines = 1,
                     )
                 }
             }
-            Spacer(Modifier.height(ICON_LABEL_GAP))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium.copy(shadow = textShadow),
-                color = HomePalette.OnWallpaper,
-                minLines = labelLines,
-                maxLines = labelLines,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.testTag("tile-label-${slot.index}"),
-            )
         }
     }
 }

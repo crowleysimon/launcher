@@ -1,6 +1,6 @@
 package com.crowleysimon.launcher.ui.components
 
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
@@ -23,6 +23,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -62,10 +63,10 @@ fun GridTile(
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(10.dp)
-    val borderColor by animateColorAsState(
-        targetValue = if (focused) HomePalette.Accent else Color.Transparent,
+    val focusAlpha by animateFloatAsState(
+        targetValue = if (focused) 1f else 0f,
         animationSpec = FamilyMotion.fastSpec(),
-        label = "tileBorder",
+        label = "tileFocusAlpha",
     )
     val density = LocalDensity.current
     // A soft dark halo keeps the light label readable when the user turns the
@@ -88,7 +89,7 @@ fun GridTile(
             .fillMaxSize()
             .testTag("tile-${slot.index}")
             .padding(4.dp)
-            .border(width = 2.dp, color = borderColor, shape = shape)
+            .border(width = 2.dp, color = HomePalette.Accent.copy(alpha = focusAlpha), shape = shape)
             .combinedClickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -152,11 +153,12 @@ fun GridTile(
                     modifier = Modifier.testTag("tile-label-${slot.index}"),
                 )
             }
-            if (focused) {
+            if (focusAlpha > 0f) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .size(17.dp)
+                        .alpha(focusAlpha)
                         .background(HomePalette.Accent, RoundedCornerShape(4.dp)),
                     contentAlignment = Alignment.Center,
                 ) {

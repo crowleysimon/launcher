@@ -13,7 +13,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.crowleysimon.family.ui.theme.FamilyMotion
@@ -32,7 +31,7 @@ fun QueryStrip(query: String, modifier: Modifier = Modifier) {
         label = "queryStripContainer",
     )
     val borderColor by animateColorAsState(
-        targetValue = if (active) colors.accent else Color.Transparent,
+        targetValue = if (active) colors.accent else colors.accent.copy(alpha = 0f),
         animationSpec = FamilyMotion.fastSpec(),
         label = "queryStripBorder",
     )

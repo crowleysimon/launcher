@@ -19,12 +19,17 @@ import androidx.compose.ui.test.pressKey
 import androidx.test.core.app.ApplicationProvider
 import com.crowleysimon.launcher.R
 import com.crowleysimon.launcher.apps.AppEntry
+import com.crowleysimon.launcher.apps.AppKey
+import com.crowleysimon.launcher.apps.PackageIconLoader
 import com.crowleysimon.launcher.apps.InstalledAppsRepository
 import com.crowleysimon.launcher.settings.HintBarStyle
 import com.crowleysimon.launcher.settings.SettingsStore
 import com.crowleysimon.launcher.testing.FakeAppLauncher
-import com.crowleysimon.launcher.testing.FakeIconLoader
 import com.crowleysimon.launcher.testing.FakeNotificationAccess
+import com.crowleysimon.launcher.testing.IdentityIconSource
+import com.crowleysimon.launcher.testing.color
+import com.crowleysimon.launcher.testing.identityColors
+import com.crowleysimon.launcher.testing.identityEntry
 import com.crowleysimon.launcher.testing.FakePackageSource
 import com.crowleysimon.launcher.testing.MainDispatcherRule
 import com.crowleysimon.launcher.testing.testSettingsStore
@@ -61,12 +66,14 @@ class NotificationFilterScreenTest {
     private val launcher = FakeAppLauncher()
     private val access = FakeNotificationAccess()
     private val scope = CoroutineScope(UnconfinedTestDispatcher() + SupervisorJob())
+    private lateinit var iconSource: IdentityIconSource
     private lateinit var settings: SettingsStore
     private lateinit var viewModel: NotificationFilterViewModel
     private lateinit var navigator: Navigator
 
     @Before
     fun setUp() {
+        iconSource = IdentityIconSource()
         settings = testSettingsStore(context, scope)
         source.entries = listOf(app(CAMERA, "Camera"), app(MAIL, "Mail"))
         viewModel = NotificationFilterViewModel(
@@ -74,7 +81,7 @@ class NotificationFilterScreenTest {
             settings = settings,
             access = access,
             launcher = launcher,
-            iconLoader = FakeIconLoader(),
+            iconLoader = PackageIconLoader(iconSource, UnconfinedTestDispatcher()),
         )
     }
 
@@ -162,6 +169,46 @@ class NotificationFilterScreenTest {
         compose.onAllNodesWithText("Allowed").assertCountEquals(0)
     }
 
+    @Test
+    fun `screen requests profile aliases and shortcut through the real cache then replaces same version`() = runBlocking {
+        val entries = listOf(
+            identityEntry(10, ".PersonalChat"),
+            identityEntry(11, ".PersonalChat"),
+            identityEntry(11, ".ChatAlias"),
+            identityEntry(11, ".PersonalChat", shortcutId = "inbox"),
+        )
+        entries.zip(identityColors).forEach { (entry, color) -> iconSource.put(entry, color) }
+        source.entries = entries.takeLast(3)
+        source.notifyChange()
+        setContent(expectedApps = 3)
+
+        compose.waitUntil(TIMEOUT) {
+            entries.drop(1).all { it.stableId in iconSource.requests }
+        }
+        assertEquals(entries.drop(1).map { it.key }.toSet(), iconSource.requests.map { request ->
+            entries.first { it.stableId == request }.key
+        }.toSet())
+        val shortcut = viewModel.state.value.apps.single {
+            it.entry.key.shortcutId == "inbox"
+        }.entry
+        assertEquals(identityColors.last(), viewModel.icon(shortcut)!!.color())
+        assertEquals(1, iconSource.requests.count { it == shortcut.stableId })
+
+        source.entries = entries.map { entry ->
+            if (entry == shortcut) entry.copy(lastUpdateTime = 99) else entry
+        }
+        source.notifyChange()
+        compose.waitUntil(TIMEOUT) { iconSource.requests.count { it == shortcut.stableId } == 2 }
+
+        iconSource.put(shortcut, identityColors[1])
+        source.entries = entries.map { entry ->
+            if (entry == shortcut) entry.copy(lastUpdateTime = 100) else entry
+        }
+        source.notifyChange()
+        compose.waitUntil(TIMEOUT) { iconSource.requests.count { it == shortcut.stableId } == 3 }
+        val refreshed = viewModel.state.value.apps.single { it.entry.stableId == shortcut.stableId }.entry
+        assertEquals(identityColors[1], viewModel.icon(refreshed)!!.color())
+    }
     @Test
     fun `confirming a row toggles its stored filter state`() {
         setContent()

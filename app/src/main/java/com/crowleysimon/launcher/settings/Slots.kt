@@ -27,4 +27,7 @@ object Slots {
 
     fun slotOf(current: List<String?>, packageName: String): Int? =
         current.indexOf(packageName).takeIf { it >= 0 }
+
+    fun slotOf(current: List<String?>, stableId: String, legacyPackageName: String): Int? =
+        slotOf(current, stableId) ?: slotOf(current, legacyPackageName)
 }

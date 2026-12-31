@@ -1,6 +1,9 @@
 package com.crowleysimon.launcher.apps
 
+import android.content.ComponentName
 import android.content.Context
+import android.content.pm.LauncherApps
+import android.content.pm.LauncherApps.ShortcutQuery
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.AdaptiveIconDrawable
@@ -22,12 +25,16 @@ import kotlinx.coroutines.withContext
 
 /** The icon seam: a fake returns null in tests so tiles draw monograms. */
 interface IconLoader {
-    suspend fun icon(packageName: String, versionCode: Long): ImageBitmap?
+    suspend fun icon(entry: AppEntry): ImageBitmap?
+
+    suspend fun icon(packageName: String, versionCode: Long): ImageBitmap? =
+        icon(AppEntry(packageName, "$packageName.MainActivity", packageName, versionCode = versionCode))
 }
 
-/** Raw drawable lookup, split out so the cache logic is testable without a device. */
+/** Raw drawable lookup, split out so cache logic is testable without a device. */
 interface AppIconSource {
     fun drawable(packageName: String): Drawable?
+    fun drawable(key: AppKey): Drawable? = drawable(key.packageName)
 }
 
 @Singleton
@@ -36,6 +43,33 @@ class PackageManagerIconSource @Inject constructor(
 ) : AppIconSource {
     override fun drawable(packageName: String): Drawable? =
         runCatching { context.packageManager.getApplicationIcon(packageName) }.getOrNull()
+
+    override fun drawable(key: AppKey): Drawable? {
+        val density = context.resources.displayMetrics.densityDpi
+        val apps = context.getSystemService(LauncherApps::class.java) ?: return drawable(key.packageName)
+        return runCatching {
+            val shortcutId = key.shortcutId
+            if (shortcutId != null) {
+                val query = ShortcutQuery().apply {
+                    setPackage(key.packageName)
+                    setQueryFlags(
+                        ShortcutQuery.FLAG_MATCH_DYNAMIC or
+                            ShortcutQuery.FLAG_MATCH_MANIFEST or
+                            ShortcutQuery.FLAG_MATCH_PINNED,
+                    )
+                }
+                apps.getShortcuts(query, key.user)?.firstOrNull { it.id == shortcutId }
+                    ?.let { apps.getShortcutIconDrawable(it, density) }
+            } else {
+                apps.getActivityList(key.packageName, key.user)
+                    ?.firstOrNull { it.componentName.className == key.activityName }
+                    ?.getBadgedIcon(density)
+                    ?: context.packageManager.getActivityIcon(
+                        ComponentName(key.packageName, key.activityName),
+                    )
+            }
+        }.getOrNull() ?: drawable(key.packageName)
+    }
 }
 
 /**
@@ -53,13 +87,13 @@ class PackageIconLoader @Inject constructor(
     }
     private val permits = Semaphore(permits = MAX_PARALLEL_LOADS)
 
-    override suspend fun icon(packageName: String, versionCode: Long): ImageBitmap? {
-        val key = "$packageName@$versionCode"
+    override suspend fun icon(entry: AppEntry): ImageBitmap? {
+        val key = "${entry.stableId}@${entry.versionCode}:${entry.lastUpdateTime}:${entry.iconRevision}"
         cache.get(key)?.let { return it }
 
         return withContext(io) {
             permits.withPermit {
-                cache.get(key) ?: source.drawable(packageName)
+                cache.get(key) ?: source.drawable(entry.key)
                     ?.renderFullBleed(ICON_PX)
                     ?.asImageBitmap()
                     ?.also { cache.put(key, it) }

@@ -39,8 +39,16 @@ On a phone with keys `1` through `9` right under your thumb, a 3×3 home grid tu
 
 - **No accounts, no analytics, no tracking, and no outbound network requests of its own.** Nothing about installed apps or filtered notifications leaves the device.
 - **Backup policy.** `android:allowBackup="true"` is enabled deliberately so Android backs up launcher preferences (slot assignments, hidden and filtered app sets, custom labels, wallpaper dim, and appearance overrides), while `backup_rules.xml` and `data_extraction_rules.xml` exclude `notification_log.preferences_pb` from both cloud backup and device transfer so notification text never leaves the device.
-- **Permissions.** `app/src/main/AndroidManifest.xml` declares only `REQUEST_DELETE_PACKAGES` (for the system uninstall dialog) and `<queries>` for launchable apps and sibling status providers; Notification Access is a system special grant (`BIND_NOTIFICATION_LISTENER_SERVICE`). `app/src/main/AndroidManifest.xml` declares no `INTERNET` permission, though `sentry-android` merges `INTERNET` into the final APK manifest for optional release crash reporting.
+- **Permissions.** `app/src/main/AndroidManifest.xml` declares `REQUEST_DELETE_PACKAGES` (for the system uninstall dialog), the opt-in family status `READ_STATUS` signature permission, and `<queries>` for launchable apps and sibling status providers; Notification Access is a system special grant (`BIND_NOTIFICATION_LISTENER_SERVICE`). No `INTERNET` permission is declared by Launcher, though `sentry-android` merges `INTERNET` into the final APK manifest for optional release crash reporting.
 - **Optional release crash reporting.** Release builds support optional Sentry crash, ANR, and app-start reporting configured via gitignored `local.properties` (`sentry.dsn`), disabled by default when left empty (and skipped in debug builds; auto-session tracking and bytecode tracing instrumentation are disabled).
+
+- **Family provider authorization.** Launcher requests the signature-level `com.crowleysimon.family.permission.READ_STATUS` permission. A provider opts into that exact shared contract by declaring the permission and setting `android:readPermission`; Launcher does not assume another provider uses it or intercept provider-to-provider traffic. Clock remains unchanged by this integration; Weather, Clock and Notes stay on the existing read-only query path.
+
+## Catalogue identity & failure handling
+
+- Pins and routes persist `AppKey`: profile serial + package + activity (+ shortcut ID), with legacy package-only pins migrating deterministically to the current user's matching activity. Custom labels, hidden apps, and notification filters remain package-global by explicit product policy.
+- `LauncherApps` enumerates every launcher activity in enabled profiles and bounded static/dynamic/pinned shortcuts (16 per package, 96 per profile). It also performs profile-correct activity/shortcut launches and loads activity/shortcut icons. Activity labels retain distinct entry points; no primary-activity collapsing policy is hidden in the sort.
+- Catalogue state is explicitly Loading, SuccessEmpty, SuccessNonEmpty, ErrorWithCache, or ErrorNoCache. Package/profile/resume triggers conflate and stale query/provider completions are discarded. Retry is on Home/All Apps; initial failures cannot open the empty-slot picker.
 
 ## Building from source
 

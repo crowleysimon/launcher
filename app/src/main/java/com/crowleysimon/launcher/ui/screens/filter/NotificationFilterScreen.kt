@@ -112,7 +112,7 @@ fun NotificationFilterContent(
     val keyOf: (FilterItem) -> String = { item ->
         when (item) {
             FilterItem.Access -> "access"
-            is FilterItem.App -> item.app.entry.packageName
+            is FilterItem.App -> item.app.entry.stableId
         }
     }
     LaunchedEffect(items, state.query) {

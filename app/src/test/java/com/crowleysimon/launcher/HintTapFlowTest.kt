@@ -1,25 +1,19 @@
 package com.crowleysimon.launcher
 
-import android.content.Intent
 import android.view.KeyEvent
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import com.crowleysimon.launcher.apps.AppEntry
 import com.crowleysimon.launcher.notifications.FilteredNotification
 import com.crowleysimon.launcher.settings.SettingsStore
 import com.crowleysimon.launcher.testing.FakeNotificationAccess
 import com.crowleysimon.launcher.testing.TestDoubles
-import com.crowleysimon.launcher.testing.dispatchKey
 import com.crowleysimon.launcher.testing.onStore
+import com.crowleysimon.launcher.testing.robots.HomeActivityRobot
+import com.crowleysimon.launcher.testing.robots.testApp
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
 import javax.inject.Inject
 import kotlinx.coroutines.flow.first
 import org.junit.After
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -42,10 +36,12 @@ class HintTapFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    val launcher = HomeActivityRobot()
 
     @Inject
     lateinit var settings: SettingsStore
+
+    private val pump = { launcher.waitForIdle() }
 
     init {
         TestDoubles.notificationAccess = FakeNotificationAccess(initialGranted = true)
@@ -55,11 +51,11 @@ class HintTapFlowTest {
     fun setUp() {
         hiltRule.inject()
         TestDoubles.packageSource.entries = listOf(
-            app(CAMERA, "Camera"),
-            app(MAPS, "Maps"),
+            testApp(CAMERA, "Camera"),
+            testApp(MAPS, "Maps"),
         )
         TestDoubles.packageSource.notifyChange()
-        composeRule.waitUntilExactlyOneExists(hasText("1. Assign"), 5_000)
+        launcher.home.awaitUnassigned()
     }
 
     @After
@@ -67,52 +63,23 @@ class HintTapFlowTest {
         TestDoubles.reset()
     }
 
-    private fun app(packageName: String, label: String) = AppEntry(
-        packageName = packageName,
-        activityName = "$packageName.Main",
-        label = label,
-        versionCode = 1L,
-        isSystem = false,
-        launchIntent = Intent().setClassName(packageName, "$packageName.Main"),
-    )
-
-    private val pump = { composeRule.waitForIdle() }
-
-    private fun dispatch(keyCode: Int) {
-        composeRule.runOnUiThread { composeRule.activity.dispatchKey(keyCode) }
-        composeRule.waitForIdle()
-    }
-
-    private fun openAllApps() {
-        dispatch(KeyEvent.KEYCODE_POUND)
-        composeRule.waitUntilExactlyOneExists(hasText("Type digits to search"), 5_000)
-    }
-
-    /** `#`, then `*` on the focused row: Camera, unpinned. */
-    private fun openActions() {
-        openAllApps()
-        dispatch(KeyEvent.KEYCODE_STAR)
-        composeRule.waitUntilExactlyOneExists(hasText("Assign to slot", substring = true), 5_000)
-    }
-
     @Test
     fun `the all-apps actions hint opens app actions for the focused row`() {
-        openAllApps()
+        launcher.allApps.open()
 
-        composeRule.onNodeWithText("Actions").performClick()
+        launcher.allApps.clickActionsHint()
 
-        composeRule.waitUntilExactlyOneExists(hasText("Assign to slot", substring = true), 5_000)
+        launcher.appActions.awaitOpen()
     }
 
     @Test
     fun `the settings change hint cycles hint bar style`() {
-        dispatch(KeyEvent.KEYCODE_STAR)
-        composeRule.waitUntilExactlyOneExists(hasText("Settings"), 5_000)
-        repeat(4) { dispatch(KeyEvent.KEYCODE_DPAD_DOWN) }
+        launcher.settings.open()
+        repeat(4) { launcher.press(KeyEvent.KEYCODE_DPAD_DOWN) }
 
-        composeRule.onNodeWithText("Change").performClick()
+        launcher.settings.clickChangeHint()
 
-        composeRule.waitUntilExactlyOneExists(hasText("Compact"), 5_000)
+        launcher.settings.awaitHintBarStyle("Compact", substring = false)
     }
 
     @Test
@@ -120,14 +87,14 @@ class HintTapFlowTest {
         TestDoubles.notificationLog.seed(
             FilteredNotification("k1", CAMERA, "Ada", "Lunch?", 1L),
         )
-        composeRule.waitUntilExactlyOneExists(hasText("Filtered (1)"), 5_000)
+        launcher.notificationLog.awaitBadge(1)
 
-        dispatch(KeyEvent.KEYCODE_0)
-        composeRule.waitUntilExactlyOneExists(hasText("Ada"), 5_000)
+        launcher.press(KeyEvent.KEYCODE_0)
+        launcher.notificationLog.awaitEntry("Ada")
 
-        composeRule.onNodeWithText("Clear").performClick()
+        launcher.notificationLog.clickClearHint()
 
-        composeRule.waitUntilExactlyOneExists(hasText("Clear notifications?"), 5_000)
+        launcher.notificationLog.awaitClearConfirm()
         assertTrue(onStore(pump) { TestDoubles.notificationLog.entries.first() }.isNotEmpty())
     }
 

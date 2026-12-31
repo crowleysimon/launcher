@@ -17,20 +17,15 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-data class PickerSlot(
-    val index: Int,
-    val packageName: String?,
-    val label: String?,
-)
+/** Older field names remain for restoration; their values are profile/component stable IDs. */
+data class PickerSlot(val index: Int, val packageName: String?, val label: String?)
 
 data class SlotPickerUiState(
     val appLabel: String = "",
     val slots: List<PickerSlot> = List(Slots.COUNT) { index -> PickerSlot(index, null, null) },
 )
 
-sealed interface SlotPickerEvent {
-    data object Assigned : SlotPickerEvent
-}
+sealed interface SlotPickerEvent { data object Assigned : SlotPickerEvent }
 
 @HiltViewModel
 class SlotPickerViewModel @Inject constructor(
@@ -38,20 +33,19 @@ class SlotPickerViewModel @Inject constructor(
     private val settings: SettingsStore,
 ) : ViewModel() {
     private val packageName = MutableStateFlow<String?>(null)
-
     private val _events = Channel<SlotPickerEvent>(Channel.BUFFERED)
     val events: Flow<SlotPickerEvent> = _events.receiveAsFlow()
 
     val state: StateFlow<SlotPickerUiState> =
-        combine(packageName, repository.entries, settings.slots) { pkg, entries, slots ->
-            val byPackage = entries.associateBy { it.packageName }
+        combine(packageName, repository.entries, settings.slots) { reference, entries, slots ->
             SlotPickerUiState(
-                appLabel = entries.firstOrNull { it.packageName == pkg }?.label ?: pkg.orEmpty(),
+                appLabel = InstalledAppsRepository.resolve(entries, reference.orEmpty())?.label
+                    ?: reference.orEmpty(),
                 slots = slots.mapIndexed { index, occupant ->
                     PickerSlot(
                         index = index,
                         packageName = occupant,
-                        label = occupant?.let { byPackage[it]?.label },
+                        label = occupant?.let { InstalledAppsRepository.resolve(entries, it)?.label },
                     )
                 },
             )
@@ -62,9 +56,9 @@ class SlotPickerViewModel @Inject constructor(
     }
 
     fun assign(index: Int) {
-        val pkg = packageName.value ?: return
+        val stableId = packageName.value ?: return
         viewModelScope.launch {
-            settings.assignSlot(index, pkg)
+            settings.assignSlot(index, stableId)
             _events.send(SlotPickerEvent.Assigned)
         }
     }

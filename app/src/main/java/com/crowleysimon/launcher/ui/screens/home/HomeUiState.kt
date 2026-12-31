@@ -1,6 +1,7 @@
 package com.crowleysimon.launcher.ui.screens.home
 
 import com.crowleysimon.launcher.apps.AppEntry
+import com.crowleysimon.launcher.apps.CatalogueStatus
 import com.crowleysimon.launcher.settings.Slots
 import com.crowleysimon.launcher.ui.LaunchError
 
@@ -17,4 +18,5 @@ data class HomeUiState(
     val filteredCount: Int = 0,
     val seedingComplete: Boolean = true,
     val glanceStatus: String? = null,
+    val catalogueStatus: CatalogueStatus = CatalogueStatus.Loading,
 )

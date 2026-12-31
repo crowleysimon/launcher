@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
 import com.crowleysimon.launcher.testing.testNotificationLog
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -189,6 +190,73 @@ class FilteredNotificationHandlerTest {
         runCurrent()
 
         assertEquals(listOf("three"), recording.recorded.map { it.text })
+    }
+
+    @Test
+    fun `a blocked writer bounds distinct-key entries bytes and drain work`() = runTest {
+        val recordStarted = CompletableDeferred<Unit>()
+        val releaseRecord = CompletableDeferred<Unit>()
+        var writes = 0
+        val blockingLog = object : NotificationLog {
+            override val entries = MutableStateFlow<List<FilteredNotification>>(emptyList())
+            override suspend fun record(notification: FilteredNotification) {
+                writes++
+                if (writes == 1) {
+                    recordStarted.complete(Unit)
+                    releaseRecord.await()
+                }
+            }
+            override suspend fun remove(key: String) = Unit
+            override suspend fun clear() = Unit
+        }
+        val handler = FilteredNotificationHandler(
+            "com.own", blockingLog, NotificationOpenTargets(),
+            CoroutineScope(StandardTestDispatcher(testScheduler)),
+        )
+        handler.setFiltered(setOf("com.a.chat"))
+        runCurrent()
+        var cancelled = 0
+
+        repeat(FilteredNotificationHandler.MAX_PENDING_ENTRIES * 4) { index ->
+            handler.onPosted(
+                posted(key = "key-$index", text = "text-".repeat(200)),
+            ) { cancelled++ }
+        }
+        runCurrent()
+        assertTrue(recordStarted.isCompleted)
+        assertTrue(handler.pendingCount <= FilteredNotificationHandler.MAX_PENDING_ENTRIES)
+        assertTrue(handler.retainedBytes <= FilteredNotificationHandler.MAX_PENDING_BYTES)
+        assertTrue(writes == 1) // one blocked writer, never one job per notification
+        assertEquals(FilteredNotificationHandler.MAX_PENDING_ENTRIES * 4, cancelled)
+
+        releaseRecord.complete(Unit)
+        runCurrent()
+        assertTrue(writes <= FilteredNotificationHandler.MAX_PENDING_ENTRIES + 1)
+        assertEquals(0, handler.pendingCount)
+        assertEquals(0, handler.retainedBytes)
+
+        val latest = "\uD83D\uDE00".repeat(2_000) + " tail"
+        repeat(FilteredNotificationHandler.MAX_PENDING_ENTRIES * 2) { index ->
+            handler.onPosted(posted(key = "big-$index", text = latest)) { }
+        }
+        runCurrent()
+        assertTrue(handler.pendingCount <= FilteredNotificationHandler.MAX_PENDING_ENTRIES)
+        assertTrue(handler.retainedBytes <= FilteredNotificationHandler.MAX_PENDING_BYTES)
+    }
+
+    @Test
+    fun `latest update replaces without consuming a second pending slot`() = runTest {
+        val log = RecordingLog()
+        val handler = FilteredNotificationHandler(
+            "com.own", log, NotificationOpenTargets(),
+            CoroutineScope(StandardTestDispatcher(testScheduler)),
+        )
+        handler.setFiltered(setOf("com.a.chat"))
+        handler.onPosted(posted(key = "same", text = "old")) { }
+        val bytes = handler.retainedBytes
+        handler.onPosted(posted(key = "same", text = "new")) { }
+        assertEquals(1, handler.pendingCount)
+        assertEquals(bytes, handler.retainedBytes)
     }
 
     @Test

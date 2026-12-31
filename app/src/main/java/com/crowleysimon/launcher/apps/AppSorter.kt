@@ -11,6 +11,11 @@ object AppSorter {
     ): List<AppEntry> {
         val collator = Collator.getInstance(locale).apply { strength = Collator.PRIMARY }
         val byLabel = Comparator<AppEntry> { left, right -> collator.compare(left.label, right.label) }
-        return entries.sortedWith(byLabel.thenBy { it.packageName })
+        return entries.sortedWith(
+            byLabel.thenBy { it.packageName }
+                .thenBy { it.key.profileSerial ?: Long.MAX_VALUE }
+                .thenBy { it.activityName }
+                .thenBy { it.key.shortcutId.orEmpty() },
+        )
     }
 }

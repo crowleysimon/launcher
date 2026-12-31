@@ -36,8 +36,10 @@ fun AppRow(
 ) {
     val icon by produceState<ImageBitmap?>(
         initialValue = null,
-        entry.packageName,
+        entry.stableId,
         entry.versionCode,
+        entry.lastUpdateTime,
+        entry.iconRevision,
     ) {
         value = iconLoader(entry)
     }

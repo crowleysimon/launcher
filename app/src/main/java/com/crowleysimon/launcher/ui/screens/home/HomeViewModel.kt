@@ -1,11 +1,12 @@
 package com.crowleysimon.launcher.ui.screens.home
 
-import androidx.compose.ui.graphics.ImageBitmap
 import android.content.Intent
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.crowleysimon.launcher.apps.AppEntry
 import com.crowleysimon.launcher.apps.AppLauncher
+import com.crowleysimon.launcher.apps.CatalogueStatus
 import com.crowleysimon.launcher.apps.IconLoader
 import com.crowleysimon.launcher.apps.InstalledAppsRepository
 import com.crowleysimon.launcher.notifications.NotificationLog
@@ -22,16 +23,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-/**
- * The home grid: nine pins joined to the live catalogue. Seeding runs once on
- * the first non-empty catalogue; missing pins stay assigned and render as
- * placeholders until the app is reinstalled.
- */
+/** Nine identity-preserving pins joined to immutable catalogue states. */
 @HiltViewModel
 class HomeViewModel @Inject constructor(
     private val repository: InstalledAppsRepository,
@@ -56,43 +52,44 @@ class HomeViewModel @Inject constructor(
         combine(
             repository.entries,
             settings.seedState,
-            repository.emptyCatalogue,
+            repository.snapshot,
             combine(launchError, dialerFailed, log.entries, glanceStatus.status) { error, dialer, entries, status ->
                 Transient(error, dialer, entries.size, status)
             },
-        ) { entries, seed, emptyCatalogue, transient ->
-            val byPackage = entries.associateBy { it.packageName }
+        ) { entries, seed, snapshot, transient ->
             HomeUiState(
-                slots = seed.slots.mapIndexed { index, packageName ->
+                slots = seed.slots.mapIndexed { index, reference ->
+                    val entry = reference?.let { InstalledAppsRepository.resolve(entries, it) }
                     HomeSlot(
                         index = index,
-                        assignedPackage = packageName,
-                        entry = packageName?.let(byPackage::get),
+                        assignedPackage = entry?.packageName ?: reference,
+                        entry = entry,
                     )
                 },
                 launchError = transient.launchError,
                 dialerFailed = transient.dialerFailed,
                 filteredCount = transient.filteredCount,
-                // With a settled empty catalogue there is nothing to seed, so
-                // empty tiles are safe to offer. Before it settles they are not.
-                seedingComplete = seed.seeded ||
-                    (emptyCatalogue && entries.isEmpty()),
+                // Empty assignments become actionable only after successful, settled results.
+                seedingComplete = seed.seeded || snapshot.status == CatalogueStatus.SuccessEmpty,
                 glanceStatus = transient.glanceStatus,
+                catalogueStatus = snapshot.status,
             )
         }.stateIn(viewModelScope, SharingStarted.Eagerly, HomeUiState(seedingComplete = false))
 
     init {
-        seedIfNeeded()
+        seedAndMigrateIfNeeded()
     }
 
-    suspend fun icon(entry: AppEntry): ImageBitmap? =
-        iconLoader.icon(entry.packageName, entry.versionCode)
+    suspend fun icon(entry: AppEntry): ImageBitmap? = iconLoader.icon(entry)
 
     fun launchSlot(index: Int) {
         val entry = state.value.slots.getOrNull(index)?.entry ?: return
-        if (!launcher.launch(entry)) {
-            showLaunchError(entry.label)
-        }
+        if (!launcher.launch(entry)) showLaunchError(entry.label)
+    }
+
+    /** Also accessible when the initial empty/error grid has no active app. */
+    fun retryCatalogue() {
+        viewModelScope.launch { repository.refresh() }
     }
 
     /** The Call key's home action: open the dialer with no number. */
@@ -107,17 +104,29 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    private fun seedIfNeeded() {
+    private fun seedAndMigrateIfNeeded() {
         viewModelScope.launch {
-            val entries = repository.entries.filter { it.isNotEmpty() }.first()
-            val seed = settings.seedState.first()
-            if (seed.seeded) return@launch
-
-            val filled = DefaultSeeds.fill(
-                current = seed.slots,
-                installed = entries.map { it.packageName }.toSet(),
-            )
-            settings.seed(filled, before = seed.slots)
+            val initial = settings.seedState.first()
+            // An initially empty catalogue may later discover its first apps. Do not finalize
+            // first-run defaults on that early empty snapshot; manual assignment remains available
+            // through HomeUiState and does not depend on this seeding coroutine.
+            val snapshot = repository.snapshot.first { it.status == CatalogueStatus.SuccessNonEmpty }
+            val entries = snapshot.entries
+            if (!initial.seeded) {
+                val filled = DefaultSeeds.fill(
+                    current = initial.slots,
+                    installed = entries.filter {
+                        !it.isShortcut && it.key.user == android.os.Process.myUserHandle()
+                    }.map { it.packageName }.toSet(),
+                ).map { reference ->
+                    reference?.let { InstalledAppsRepository.resolve(entries, it)?.stableId ?: reference }
+                }
+                settings.seed(filled, before = initial.slots)
+            }
+            // Keep missing apps as unresolved placeholders; migrate only currently known entries.
+            settings.migrateSlots { reference ->
+                InstalledAppsRepository.resolve(entries, reference)?.stableId ?: reference
+            }
         }
     }
 

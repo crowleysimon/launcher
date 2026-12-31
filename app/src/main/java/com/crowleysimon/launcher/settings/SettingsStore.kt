@@ -44,6 +44,19 @@ class SettingsStore(private val prefs: DataStore<Preferences>) {
         }
     }
 
+    /** Lazily upgrades package-only pins without clearing missing/uninstalled assignments. */
+    suspend fun migrateSlots(resolve: (String) -> String) {
+        prefs.edit { stored ->
+            for (index in 0 until Slots.COUNT) {
+                val key = slotKey(index)
+                stored[key]?.let { current ->
+                    val migrated = resolve(current)
+                    if (migrated != current) stored[key] = migrated
+                }
+            }
+        }
+    }
+
     suspend fun clearSlot(index: Int) {
         require(index in 0 until Slots.COUNT) { "slot index out of range: $index" }
         prefs.edit { stored -> stored.remove(slotKey(index)) }

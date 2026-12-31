@@ -1,19 +1,13 @@
 package com.crowleysimon.launcher
 
-import android.content.Intent
 import android.view.KeyEvent
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import com.crowleysimon.launcher.apps.AppEntry
 import com.crowleysimon.launcher.notifications.FilteredNotification
 import com.crowleysimon.launcher.settings.SettingsStore
 import com.crowleysimon.launcher.testing.FakeNotificationAccess
 import com.crowleysimon.launcher.testing.TestDoubles
-import com.crowleysimon.launcher.testing.dispatchKey
 import com.crowleysimon.launcher.testing.onStore
+import com.crowleysimon.launcher.testing.robots.HomeActivityRobot
+import com.crowleysimon.launcher.testing.robots.testApp
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -37,15 +31,16 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(application = HiltTestApplication::class, sdk = [34], qualifiers = "w270dp-h360dp")
 class TouchPathFlowTest {
-
     @get:Rule(order = 0)
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    val launcher = HomeActivityRobot()
 
     @Inject
     lateinit var settings: SettingsStore
+
+    private val pump = { launcher.waitForIdle() }
 
     init {
         TestDoubles.notificationAccess = FakeNotificationAccess(initialGranted = true)
@@ -55,11 +50,11 @@ class TouchPathFlowTest {
     fun setUp() {
         hiltRule.inject()
         TestDoubles.packageSource.entries = listOf(
-            app(CAMERA, "Camera"),
-            app(MAPS, "Maps"),
+            testApp(CAMERA, "Camera"),
+            testApp(MAPS, "Maps"),
         )
         TestDoubles.packageSource.notifyChange()
-        composeRule.waitUntilExactlyOneExists(hasText("1. Assign"), 5_000)
+        launcher.home.awaitUnassigned()
     }
 
     @After
@@ -67,69 +62,47 @@ class TouchPathFlowTest {
         TestDoubles.reset()
     }
 
-    private fun app(packageName: String, label: String) = AppEntry(
-        packageName = packageName,
-        activityName = "$packageName.Main",
-        label = label,
-        versionCode = 1L,
-        isSystem = false,
-        launchIntent = Intent().setClassName(packageName, "$packageName.Main"),
-    )
-
-    private val pump = { composeRule.waitForIdle() }
-
-    private fun dispatch(keyCode: Int) {
-        composeRule.runOnUiThread { composeRule.activity.dispatchKey(keyCode) }
-        composeRule.waitForIdle()
-    }
-
-    private fun openAllApps() {
-        dispatch(KeyEvent.KEYCODE_POUND)
-        composeRule.waitUntilExactlyOneExists(hasText("Type digits to search"), 5_000)
-    }
-
     @Test
     fun `tapping a filled home tile launches it`() {
         onStore(pump) { settings.assignSlot(0, CAMERA) }
-        composeRule.waitUntilExactlyOneExists(hasText("1. Camera"), 5_000)
+        launcher.home.awaitPinned(1, "Camera")
 
-        composeRule.onNodeWithTag("tile-0").performClick()
+        launcher.home.clickTile(0)
 
-        composeRule.waitUntil(5_000) { TestDoubles.appLauncher.launched.isNotEmpty() }
+        launcher.awaitAppLaunch()
         assertEquals(CAMERA, TestDoubles.appLauncher.launched.single().component?.packageName)
     }
 
     @Test
     fun `tapping an all-apps row launches it`() {
-        openAllApps()
+        launcher.allApps.open()
 
-        composeRule.onNodeWithText("Camera").performClick()
+        launcher.allApps.clickRow("Camera")
 
-        composeRule.waitUntil(5_000) { TestDoubles.appLauncher.launched.isNotEmpty() }
+        launcher.awaitAppLaunch()
         assertEquals(CAMERA, TestDoubles.appLauncher.launched.single().component?.packageName)
     }
 
     @Test
     fun `tapping a settings row opens it`() {
-        dispatch(KeyEvent.KEYCODE_STAR)
-        composeRule.waitUntilExactlyOneExists(hasText("Settings"), 5_000)
+        launcher.settings.open()
 
-        composeRule.onNodeWithText("2 Hidden apps").performClick()
+        launcher.settings.clickRow("2 Hidden apps")
 
-        composeRule.waitUntilExactlyOneExists(hasText("Hidden apps"), 5_000)
+        launcher.hiddenApps.awaitOpen()
     }
 
     @Test
     fun `tapping a slot-picker row assigns the app there`() {
-        openAllApps()
-        dispatch(KeyEvent.KEYCODE_STAR)
-        composeRule.waitUntilExactlyOneExists(hasText("Assign to slot", substring = true), 5_000)
-        dispatch(KeyEvent.KEYCODE_1)
-        composeRule.waitUntilExactlyOneExists(hasText("2 Empty"), 5_000)
+        launcher.allApps.open()
+        launcher.press(KeyEvent.KEYCODE_STAR)
+        launcher.appActions.awaitOpen()
+        launcher.press(KeyEvent.KEYCODE_1)
+        launcher.slotPicker.awaitOption("2 Empty")
 
-        composeRule.onNodeWithText("2 Empty").performClick()
+        launcher.slotPicker.clickOption("2 Empty")
 
-        composeRule.waitUntilExactlyOneExists(hasText("Type digits to search"), 5_000)
+        launcher.allApps.awaitSearchPrompt()
         assertEquals(CAMERA, onStore(pump) { settings.slots.first()[1] })
     }
 
@@ -137,13 +110,13 @@ class TouchPathFlowTest {
     fun `tapping a hidden row unhides the app`() {
         onStore(pump) { settings.hide(CAMERA) }
 
-        dispatch(KeyEvent.KEYCODE_STAR)
-        dispatch(KeyEvent.KEYCODE_2)
-        composeRule.waitUntilExactlyOneExists(hasText("Hidden apps"), 5_000)
+        launcher.press(KeyEvent.KEYCODE_STAR)
+        launcher.press(KeyEvent.KEYCODE_2)
+        launcher.hiddenApps.awaitOpen()
 
-        composeRule.onNodeWithText("Camera").performClick()
+        launcher.hiddenApps.clickRow("Camera")
 
-        composeRule.waitUntilExactlyOneExists(hasText("No hidden apps"), 5_000)
+        launcher.hiddenApps.awaitNoHiddenApps()
         assertEquals(emptySet<String>(), onStore(pump) { settings.hidden.first() })
     }
 
@@ -152,16 +125,16 @@ class TouchPathFlowTest {
         TestDoubles.notificationLog.seed(
             FilteredNotification("k1", CAMERA, "Ada", "Lunch?", 1L),
         )
-        composeRule.waitUntilExactlyOneExists(hasText("Filtered (1)"), 5_000)
+        launcher.notificationLog.awaitBadge(1)
 
-        dispatch(KeyEvent.KEYCODE_0)
-        composeRule.waitUntilExactlyOneExists(hasText("Ada"), 5_000)
+        launcher.press(KeyEvent.KEYCODE_0)
+        launcher.notificationLog.awaitEntry("Ada")
 
-        composeRule.onNodeWithText("Ada").performClick()
+        launcher.notificationLog.clickEntry("Ada")
 
-        composeRule.waitUntil(5_000) { TestDoubles.appLauncher.launched.isNotEmpty() }
+        launcher.awaitAppLaunch()
         assertEquals(CAMERA, TestDoubles.appLauncher.launched.single().component?.packageName)
-        composeRule.waitUntilExactlyOneExists(hasText("No filtered notifications"), 5_000)
+        launcher.notificationLog.awaitNoFilteredNotifications()
     }
 
     private companion object {

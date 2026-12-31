@@ -1,25 +1,16 @@
 package com.crowleysimon.launcher
 
-import android.content.Intent
 import android.provider.Settings
 import android.view.KeyEvent
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isSelected
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import com.crowleysimon.launcher.apps.AppEntry
 import com.crowleysimon.launcher.notifications.FilteredNotification
 import com.crowleysimon.launcher.settings.HintBarStyle
 import com.crowleysimon.launcher.settings.SettingsStore
 import com.crowleysimon.launcher.testing.FakeHomeRole
 import com.crowleysimon.launcher.testing.FakeNotificationAccess
 import com.crowleysimon.launcher.testing.TestDoubles
-import com.crowleysimon.launcher.testing.dispatchKey
 import com.crowleysimon.launcher.testing.onStore
+import com.crowleysimon.launcher.testing.robots.HomeActivityRobot
+import com.crowleysimon.launcher.testing.robots.testApp
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -50,7 +41,7 @@ class SettingsFlowTest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    val launcher = HomeActivityRobot()
 
     @Inject
     lateinit var settings: SettingsStore
@@ -59,15 +50,17 @@ class SettingsFlowTest {
         TestDoubles.notificationAccess = it
     }
 
+    private val pump = { launcher.waitForIdle() }
+
     @Before
     fun setUp() {
         hiltRule.inject()
         TestDoubles.packageSource.entries = listOf(
-            app("com.example.camera", "Camera"),
-            app("com.example.launcher", "Launcher"),
+            testApp("com.example.camera", "Camera"),
+            testApp("com.example.launcher", "Launcher"),
         )
         TestDoubles.packageSource.notifyChange()
-        composeRule.waitUntilExactlyOneExists(hasTestTag("tile-0"), 5_000)
+        launcher.home.awaitTile()
     }
 
     @After
@@ -75,45 +68,15 @@ class SettingsFlowTest {
         TestDoubles.reset()
     }
 
-    private fun app(packageName: String, label: String) = AppEntry(
-        packageName = packageName,
-        activityName = "$packageName.Main",
-        label = label,
-        versionCode = 1L,
-        isSystem = false,
-        launchIntent = Intent().setClassName(packageName, "$packageName.Main"),
-    )
-
-    /** Keeps the Robolectric looper turning while the store is read. */
-    private val pump = { composeRule.waitForIdle() }
-
-    private fun dispatch(keyCode: Int) {
-        composeRule.runOnUiThread { composeRule.activity.dispatchKey(keyCode) }
-        composeRule.waitForIdle()
-    }
-
-    private fun openSettings() {
-        dispatch(KeyEvent.KEYCODE_STAR)
-        composeRule.waitUntilExactlyOneExists(hasText("Default home", substring = true), 5_000)
-    }
-
-    /** Settings rows are 1-based on screen: 1 default home … 6 wallpaper dim. */
-    private fun selectRow(screenRow: Int) {
-        repeat(screenRow - 1) { dispatch(KeyEvent.KEYCODE_DPAD_DOWN) }
-    }
-
     @Test
     fun `the default-home row asks the system for the role when it is not held`() {
         TestDoubles.homeRole.setHeld(false)
 
-        openSettings()
-        composeRule.waitUntilExactlyOneExists(
-            hasText("Not set", substring = true),
-            5_000,
-        )
-        dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
+        launcher.settings.openToDefaultHome()
+        launcher.settings.awaitDefaultHomeNotSet()
+        launcher.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
-        composeRule.waitUntil(5_000) { TestDoubles.appLauncher.launched.isNotEmpty() }
+        launcher.awaitAppLaunch()
         assertEquals(FakeHomeRole.REQUEST_ACTION, TestDoubles.appLauncher.launched.single().action)
         assertEquals(1, TestDoubles.homeRole.requestCount)
     }
@@ -126,72 +89,69 @@ class SettingsFlowTest {
         TestDoubles.homeRole.setHeld(false)
         TestDoubles.homeRole.intent = null
 
-        openSettings()
-        dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
+        launcher.settings.openToDefaultHome()
+        launcher.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
-        composeRule.waitUntil(5_000) { TestDoubles.appLauncher.launched.isNotEmpty() }
+        launcher.awaitAppLaunch()
         assertEquals(Settings.ACTION_HOME_SETTINGS, TestDoubles.appLauncher.launched.single().action)
         assertEquals(1, TestDoubles.homeRole.requestCount)
     }
 
     @Test
     fun `the default-home row opens home settings while the role is held`() {
-        openSettings()
-        composeRule.waitUntilExactlyOneExists(hasText("Yes"), 5_000)
-        composeRule.onAllNodesWithText("Not set").assertCountEquals(0)
+        launcher.settings.openToDefaultHome()
+        launcher.settings.awaitDefaultHomeYes()
+        launcher.settings.assertDefaultHomeNotSetAbsent()
 
-        dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
+        launcher.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
-        composeRule.waitUntil(5_000) { TestDoubles.appLauncher.launched.isNotEmpty() }
+        launcher.awaitAppLaunch()
         assertEquals(Settings.ACTION_HOME_SETTINGS, TestDoubles.appLauncher.launched.single().action)
         assertEquals(0, TestDoubles.homeRole.requestCount)
-        composeRule.waitUntilExactlyOneExists(hasText("Yes"), 5_000)
+        launcher.settings.awaitDefaultHomeYes()
     }
 
     @Test
     fun `a digit opens a settings row without moving there first`() {
-        openSettings()
+        launcher.settings.openToDefaultHome()
 
         // Row 2 is Hidden apps; the menu runs the action immediately.
-        dispatch(KeyEvent.KEYCODE_2)
+        launcher.press(KeyEvent.KEYCODE_2)
 
-        composeRule.waitUntilExactlyOneExists(hasText("Hidden apps"), 5_000)
-        composeRule.waitUntilExactlyOneExists(hasText("0 hidden apps", substring = true), 5_000)
-        composeRule.waitUntilExactlyOneExists(hasText("No hidden apps"), 5_000)
+        launcher.hiddenApps.awaitOpen()
+        launcher.hiddenApps.awaitCountSummary(0)
+        launcher.hiddenApps.awaitNoHiddenApps()
     }
 
     @Test
     fun `the hint bar row cycles once and persists the choice`() {
-        openSettings()
-        selectRow(5)
+        launcher.settings.openToDefaultHome()
+        launcher.settings.focusRow(5)
         // Row 1's label also contains "Default", so wait for the *selected*
         // Hint bar row's value instead of a string that is already on screen.
-        composeRule.waitUntil(5_000) {
-            composeRule.onAllNodes(hasText("Default", substring = true) and isSelected())
-                .fetchSemanticsNodes().isNotEmpty()
-        }
+        launcher.settings.awaitSelectedDefaultHintBar()
 
-        dispatch(KeyEvent.KEYCODE_DPAD_RIGHT)
+        launcher.press(KeyEvent.KEYCODE_DPAD_RIGHT)
 
-        composeRule.waitUntilExactlyOneExists(hasText("Compact", substring = true), 5_000)
+        launcher.settings.awaitHintBarStyle("Compact")
         assertEquals(HintBarStyle.COMPACT, onStore(pump) { settings.hintBarStyle.first() })
     }
 
     @Test
     fun `the wallpaper dim row steps forward and wraps at the ends`() {
-        openSettings()
-        selectRow(6)
-        composeRule.waitUntilExactlyOneExists(hasText("55%", substring = true), 5_000)
+        launcher.settings.openToDefaultHome()
+        launcher.settings.focusRow(6)
+        launcher.settings.awaitWallpaperDimPercent(55)
 
-        dispatch(KeyEvent.KEYCODE_DPAD_RIGHT)
-        composeRule.waitUntilExactlyOneExists(hasText("70%", substring = true), 5_000)
+        launcher.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        launcher.settings.awaitWallpaperDimPercent(70)
 
-        dispatch(KeyEvent.KEYCODE_DPAD_LEFT)
-        composeRule.waitUntilExactlyOneExists(hasText("55%", substring = true), 5_000)
+        launcher.press(KeyEvent.KEYCODE_DPAD_LEFT)
+        launcher.settings.awaitWallpaperDimPercent(55)
 
         // 0.55 -> 0.4 -> 0.2 -> 0.0 -> 0.85: the presets wrap rather than clamp.
-        repeat(4) { dispatch(KeyEvent.KEYCODE_DPAD_LEFT) }
-        composeRule.waitUntilExactlyOneExists(hasText("85%", substring = true), 5_000)
+        repeat(4) { launcher.press(KeyEvent.KEYCODE_DPAD_LEFT) }
+        launcher.settings.awaitWallpaperDimPercent(85)
         assertEquals(0.85f, onStore(pump) { settings.wallpaperDim.first() })
     }
 
@@ -199,28 +159,22 @@ class SettingsFlowTest {
     fun `the filter row toggles an app and back`() {
         access.setGranted(true)
 
-        openSettings()
-        selectRow(3)
-        dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
-        composeRule.waitUntilExactlyOneExists(hasText("Notification access"), 5_000)
-        composeRule.waitUntilExactlyOneExists(hasText("Granted"), 5_000)
+        launcher.settings.openToDefaultHome()
+        launcher.settings.focusRow(3)
+        launcher.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        launcher.notificationFilter.awaitAccessStatus("Granted")
 
         // Down to the first app, then toggle it on and straight back off. The
         // row node merges the label and the state, so this is Camera's row and
         // not the other app's.
-        dispatch(KeyEvent.KEYCODE_DPAD_DOWN)
-        dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
-        composeRule.waitUntilExactlyOneExists(
-            hasText("Camera") and hasText("Filtered"),
-            5_000,
-        )
+        launcher.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        launcher.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        launcher.notificationFilter.awaitAppFiltered("Camera")
         assertEquals(setOf("com.example.camera"), onStore(pump) { settings.filtered.first() })
 
-        dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
-        composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithText("Filtered").fetchSemanticsNodes().isEmpty()
-        }
-        composeRule.waitUntilExactlyOneExists(hasText("2 apps", substring = true), 5_000)
+        launcher.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        launcher.notificationFilter.awaitNoFilteredRows()
+        launcher.notificationFilter.awaitResultCount(2)
         assertEquals(emptySet<String>(), onStore(pump) { settings.filtered.first() })
     }
 
@@ -231,29 +185,29 @@ class SettingsFlowTest {
             FilteredNotification("k1", "com.example.camera", "Ada", "Lunch?", 1L),
             FilteredNotification("k2", "com.example.launcher", "Bo", "Standup?", 2L),
         )
-        composeRule.waitUntilExactlyOneExists(hasText("Filtered (2)"), 5_000)
+        launcher.notificationLog.awaitBadge(2)
 
-        dispatch(KeyEvent.KEYCODE_0)
-        composeRule.waitUntilExactlyOneExists(hasText("Ada"), 5_000)
+        launcher.press(KeyEvent.KEYCODE_0)
+        launcher.notificationLog.awaitEntry("Ada")
 
-        dispatch(KeyEvent.KEYCODE_DPAD_CENTER)
+        launcher.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
-        composeRule.waitUntil(5_000) { TestDoubles.appLauncher.launched.isNotEmpty() }
+        launcher.awaitAppLaunch()
         assertEquals(
             "com.example.camera",
             TestDoubles.appLauncher.launched.single().component?.packageName,
         )
         // Opening removes the entry, so only the second notification is left.
-        composeRule.waitUntilExactlyOneExists(hasText("Standup?"), 5_000)
-        composeRule.onAllNodesWithText("Ada").assertCountEquals(0)
+        launcher.notificationLog.awaitEntry("Standup?")
+        launcher.notificationLog.assertEntryAbsent("Ada")
     }
 
     @Test
     fun `icon shape setting cycles shapes and persists in settings store`() {
-        openSettings()
-        selectRow(7)
-        composeRule.waitUntilExactlyOneExists(hasText("Icon shape", substring = true), 5_000)
-        dispatch(KeyEvent.KEYCODE_DPAD_RIGHT)
-        composeRule.waitUntilExactlyOneExists(hasText("Circle", substring = true), 5_000)
+        launcher.settings.openToDefaultHome()
+        launcher.settings.focusRow(7)
+        launcher.settings.awaitIconShapeRow()
+        launcher.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        launcher.settings.awaitIconShapeValue("Circle")
     }
 }

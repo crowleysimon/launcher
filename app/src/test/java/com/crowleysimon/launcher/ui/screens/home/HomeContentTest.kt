@@ -184,19 +184,15 @@ class HomeContentTest {
     }
 
     @Test
-    fun `an empty log still offers the notification log hint`() {
-        var opened = false
-        setContent(
-            HomeUiState(slots = slots(0 to phone), filteredCount = 0),
-            onOpenLog = { opened = true },
-        )
+    fun `an empty log keeps the home softkey bar to three zones`() {
+        setContent(HomeUiState(slots = slots(0 to phone), filteredCount = 0))
 
-        // Without a catch the label cannot name a count, but the log — and
-        // the access grant it explains — must stay one press away.
+        // In v2, SoftkeyBar stays a 3-zone row (Call / * / #) and the filtered
+        // strip only appears when there are caught notifications; 0 remains
+        // bound as a hardware shortcut on HomeScreen.
         compose.onNodeWithText("Filtered (0)").assertDoesNotExist()
-        compose.onNode(hasText("0") and hasText("Notifications")).assertExists()
-        compose.onNode(hasText("0") and hasText("Notifications")).performClick()
-        compose.runOnIdle { assertEquals(true, opened) }
+        compose.onNodeWithTag("home-filtered-strip").assertDoesNotExist()
+        compose.onNodeWithTag("hint-0", useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test

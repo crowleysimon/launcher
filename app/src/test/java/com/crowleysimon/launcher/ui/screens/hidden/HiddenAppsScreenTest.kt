@@ -81,8 +81,8 @@ class HiddenAppsScreenTest {
 
     private fun str(@StringRes id: Int, vararg args: Any): String = context.getString(id, *args)
 
-    /** ScreenHeader renders the subtitle as "  <text>"; match it exactly. */
-    private fun headerSubtitle(count: Int) = "  " +
+    /** ScreenHeader renders the subtitle right-aligned without leading spaces. */
+    private fun headerSubtitle(count: Int) =
         context.resources.getQuantityString(R.plurals.hidden_apps_count, count, count)
 
     private fun setContent() {

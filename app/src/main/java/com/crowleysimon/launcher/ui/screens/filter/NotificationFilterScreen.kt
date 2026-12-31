@@ -25,9 +25,9 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.crowleysimon.family.ui.components.DpadList
 import com.crowleysimon.family.ui.components.FocusableRow
-import com.crowleysimon.family.ui.components.Hint
-import com.crowleysimon.family.ui.components.HintBar
 import com.crowleysimon.family.ui.components.ScreenHeader
+import com.crowleysimon.family.ui.components.Softkey
+import com.crowleysimon.family.ui.components.SoftkeyBar
 import com.crowleysimon.launcher.R
 import com.crowleysimon.launcher.apps.AppEntry
 import com.crowleysimon.launcher.ui.components.AppRow
@@ -205,18 +205,14 @@ fun NotificationFilterContent(
                 )
             }
         }
-        HintBar(
-            hints = if (state.query.isEmpty()) {
-                emptyList()
-            } else {
-                listOf(
-                    Hint(
-                        key = "Back",
-                        label = stringResource(R.string.hint_erase),
-                        onClick = onErase,
-                    ),
+        SoftkeyBar(
+            right = if (state.query.isNotEmpty()) {
+                Softkey(
+                    key = "Back",
+                    label = stringResource(R.string.hint_erase),
+                    onClick = onErase,
                 )
-            },
+            } else null,
         )
     }
 }

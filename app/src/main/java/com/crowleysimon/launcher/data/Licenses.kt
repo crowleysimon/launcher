@@ -44,5 +44,10 @@ object Licenses {
             name = "JUnit 4 (test only)",
             licence = "EPL-1.0",
         ),
+        LicenseEntry(
+            groupPrefix = "org.rsms.inter",
+            name = "Inter typeface (bundled in family-ui)",
+            licence = "SIL OFL 1.1",
+        ),
     )
 }

@@ -16,5 +16,5 @@ internal object HomePalette {
     val MutedOnWallpaper = Color(0xFFB7C0C8)
 
     /** Focus ring and other Home accents that must read over a dark scrim. */
-    val Accent = Color(0xFFC0C7D1)
+    val Accent = Color(0xFF79A5FF)
 }

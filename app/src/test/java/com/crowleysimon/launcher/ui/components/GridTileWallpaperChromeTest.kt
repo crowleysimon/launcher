@@ -139,10 +139,10 @@ class GridTileWallpaperChromeTest {
         val pixels = compose.onNodeWithTag("tile-6", useUnmergedTree = true)
             .captureToImage()
             .toPixelMap()
-        // Inside the 4 dp outer padding and 2 dp ring: still wallpaper, not a
-        // surfaceContainerHigh fill.
+        // Inside the 4 dp outer padding and 2 dp ring, on the right side away
+        // from the focused 1–9 corner badge: still wallpaper, not a surface fill.
         val inset = with(compose.density) { 12.dp.roundToPx() }
-        val pixel = pixels[inset, inset]
+        val pixel = pixels[pixels.width - inset, inset]
         assertTrue(
             "the focused tile must not paint a container over the wallpaper; got $pixel",
             pixel.red < 0.02f && pixel.green < 0.02f && pixel.blue < 0.02f,

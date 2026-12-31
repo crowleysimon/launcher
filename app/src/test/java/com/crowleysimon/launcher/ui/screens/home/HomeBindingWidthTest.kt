@@ -129,12 +129,12 @@ class HomeBindingWidthTest {
             }
         }
 
-        // Four hints stack one per row at this width, starving the grid. Home
-        // keeps its two primary routes and leaves 0/Call to the hardware keys.
+        // SoftkeyBar always renders a single 3-zone row (Call / * / #) without
+        // stacking vertically at 200 dp.
+        compose.onNodeWithTag("hint-Call", useUnmergedTree = true).assertExists()
         compose.onNodeWithTag("hint-*", useUnmergedTree = true).assertExists()
         compose.onNodeWithTag("hint-#", useUnmergedTree = true).assertExists()
         compose.onNodeWithTag("hint-0", useUnmergedTree = true).assertDoesNotExist()
-        compose.onNodeWithTag("hint-Call", useUnmergedTree = true).assertDoesNotExist()
 
         val icon = compose.onNodeWithTag("tile-icon-0", useUnmergedTree = true)
             .getUnclippedBoundsInRoot()

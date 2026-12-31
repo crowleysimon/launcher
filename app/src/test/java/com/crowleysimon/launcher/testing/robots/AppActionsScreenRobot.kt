@@ -32,7 +32,7 @@ class AppActionsScreenRobot(
     }
 
     fun awaitAppSubtitle(label: String) {
-        composeRule.waitUntilExactlyOneExists(hasText("  $label"), 5_000)
+        composeRule.waitUntilExactlyOneExists(hasText(label), 5_000)
     }
 
     fun awaitSubtitleContains(label: String) {

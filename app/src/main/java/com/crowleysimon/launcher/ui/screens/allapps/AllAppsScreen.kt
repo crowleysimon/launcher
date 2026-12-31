@@ -25,10 +25,11 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.crowleysimon.family.ui.components.DpadList
 import com.crowleysimon.family.ui.components.EmptyState
-import com.crowleysimon.family.ui.components.Hint
-import com.crowleysimon.family.ui.components.HintBar
 import com.crowleysimon.family.ui.components.MutedText
 import com.crowleysimon.family.ui.components.ScreenHeader
+import com.crowleysimon.family.ui.components.Softkey
+import com.crowleysimon.family.ui.components.SoftkeyBar
+import com.crowleysimon.family.ui.icons.FamilyIcons
 import com.crowleysimon.launcher.R
 import com.crowleysimon.launcher.apps.AppEntry
 import com.crowleysimon.launcher.apps.CatalogueStatus
@@ -188,6 +189,7 @@ fun AllAppsContent(
                 } else {
                     stringResource(R.string.allapps_empty_hint)
                 },
+                icon = FamilyIcons.Search,
                 modifier = Modifier.weight(1f),
             )
         } else {
@@ -217,30 +219,24 @@ fun AllAppsContent(
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
             )
         }
-        HintBar(
-            hints = buildList {
-                if (state.catalogueStatus == CatalogueStatus.ErrorNoCache) {
-                    add(Hint(key = "OK", label = "Retry catalogue", onClick = onRetry))
-                }
-                if (state.results.isNotEmpty()) {
-                    add(
-                        Hint(
-                            key = "*",
-                            label = stringResource(R.string.hint_actions),
-                            onClick = focusedEntry?.let { entry -> { onActions(entry) } },
-                        ),
-                    )
-                }
-                if (state.query.isNotEmpty()) {
-                    add(
-                        Hint(
-                            key = "Back",
-                            label = stringResource(R.string.hint_erase),
-                            onClick = onErase,
-                        ),
-                    )
-                }
-            },
+        SoftkeyBar(
+            left = if (state.catalogueStatus == CatalogueStatus.ErrorNoCache) {
+                Softkey(key = "OK", label = "Retry catalogue", onClick = onRetry)
+            } else null,
+            center = if (state.results.isNotEmpty()) {
+                Softkey(
+                    key = "*",
+                    label = stringResource(R.string.hint_actions),
+                    onClick = focusedEntry?.let { entry -> { onActions(entry) } },
+                )
+            } else null,
+            right = if (state.query.isNotEmpty()) {
+                Softkey(
+                    key = "Back",
+                    label = stringResource(R.string.hint_erase),
+                    onClick = onErase,
+                )
+            } else null,
         )
     }
 }

@@ -2,13 +2,18 @@ package com.crowleysimon.launcher.ui.screens.home
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,11 +38,13 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.crowleysimon.family.ui.components.DpadList
 import com.crowleysimon.family.ui.components.FocusableRow
-import com.crowleysimon.family.ui.components.Hint
-import com.crowleysimon.family.ui.components.HintBar
+import com.crowleysimon.family.ui.components.Keycap
 import com.crowleysimon.family.ui.components.ScreenHeader
+import com.crowleysimon.family.ui.components.Softkey
+import com.crowleysimon.family.ui.components.SoftkeyBar
 import com.crowleysimon.family.ui.input.numberedSemantics
 import com.crowleysimon.family.ui.input.shortcutNumberFor
+import com.crowleysimon.family.ui.theme.FamilyTheme
 import com.crowleysimon.launcher.R
 import com.crowleysimon.launcher.apps.AppEntry
 import com.crowleysimon.launcher.apps.CatalogueStatus
@@ -235,53 +242,33 @@ fun HomeContent(
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
             )
         }
-        // Four hints stack one per row below family-ui's 240 dp threshold,
-        // leaving the grid too little height for a usable icon. Keep only
-        // the two primary routes there; 0 and Call stay on the keypad.
-        HintBar(
-                hints = buildList {
-                    if (state.catalogueStatus == CatalogueStatus.ErrorNoCache) {
-                        add(Hint(key = "OK", label = "Retry catalogue", onClick = onRetry))
-                    }
-                    add(
-                        Hint(
-                            key = "*",
-                            label = stringResource(R.string.hint_more),
-                            onClick = onOpenSettings,
-                        ),
-                    )
-                    add(
-                        Hint(
-                            key = "#",
-                            label = stringResource(R.string.hint_all_apps),
-                            onClick = onOpenAllApps,
-                        ),
-                    )
-                    if (!compact) {
-                        // Always offered: even before the first catch this is
-                        // home's road to the log and the notification-access
-                        // grant it explains.
-                        add(
-                            Hint(
-                                key = "0",
-                                label = if (state.filteredCount > 0) {
-                                    stringResource(R.string.home_filtered_hint, state.filteredCount)
-                                } else {
-                                    stringResource(R.string.hint_notifications)
-                                },
-                                onClick = onOpenLog,
-                            ),
-                        )
-                        add(
-                            Hint(
-                                key = "Call",
-                                label = stringResource(R.string.hint_dialer),
-                                onClick = onOpenDialer,
-                            ),
-                        )
-                    }
-                },
+        if (state.filteredCount > 0) {
+            FilteredLogStrip(
+                count = state.filteredCount,
+                onClick = onOpenLog,
             )
+        }
+        SoftkeyBar(
+            left = if (state.catalogueStatus == CatalogueStatus.ErrorNoCache) {
+                Softkey(key = "OK", label = "Retry catalogue", onClick = onRetry)
+            } else {
+                Softkey(
+                    key = "Call",
+                    label = stringResource(R.string.hint_dialer),
+                    onClick = onOpenDialer,
+                )
+            },
+            center = Softkey(
+                key = "*",
+                label = stringResource(R.string.hint_more),
+                onClick = onOpenSettings,
+            ),
+            right = Softkey(
+                key = "#",
+                label = stringResource(R.string.hint_all_apps),
+                onClick = onOpenAllApps,
+            ),
+        )
         }
     }
 }
@@ -313,6 +300,43 @@ private fun GlanceStatusStrip(
                 )
                 .padding(horizontal = 10.dp, vertical = 3.dp),
         )
+    }
+}
+
+@Composable
+private fun FilteredLogStrip(
+    count: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = FamilyTheme.colors
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .focusProperties { canFocus = false }
+            .background(colors.surfaceSubtle)
+            .clickable(onClick = onClick)
+            .testTag("home-filtered-strip"),
+    ) {
+        HorizontalDivider(thickness = 1.dp, color = colors.divider)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(26.dp)
+                .padding(horizontal = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Keycap(label = "0", compact = true)
+            Text(
+                text = stringResource(R.string.home_filtered_hint, count),
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.textPrimary,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
@@ -387,11 +411,10 @@ private fun HomeMenuContent(
                 )
             }
         }
-        HintBar(hints = emptyList())
+        SoftkeyBar()
     }
 }
 
-/** Below this width HintBar stacks one hint per row, so Home shows only two. */
 private val COMPACT_HINTS_BELOW = 240.dp
 
 private val DIRECTION_KEYS = setOf(

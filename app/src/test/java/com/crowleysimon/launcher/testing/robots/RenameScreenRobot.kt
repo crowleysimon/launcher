@@ -28,7 +28,7 @@ class RenameScreenRobot(private val composeRule: ComposeTestRule) {
     }
 
     fun awaitHeaderSubtitle(label: String) {
-        composeRule.waitUntilExactlyOneExists(hasText("  $label"), 5_000)
+        composeRule.waitUntilExactlyOneExists(hasText(label) and !hasSetTextAction(), 5_000)
     }
 
     fun awaitEraseHint() {

@@ -33,10 +33,11 @@ import com.crowleysimon.family.ui.components.ConfirmDialog
 import com.crowleysimon.family.ui.components.DpadList
 import com.crowleysimon.family.ui.components.EmptyState
 import com.crowleysimon.family.ui.components.FocusableRow
-import com.crowleysimon.family.ui.components.Hint
-import com.crowleysimon.family.ui.components.HintBar
 import com.crowleysimon.family.ui.components.MutedText
 import com.crowleysimon.family.ui.components.ScreenHeader
+import com.crowleysimon.family.ui.components.Softkey
+import com.crowleysimon.family.ui.components.SoftkeyBar
+import com.crowleysimon.family.ui.icons.FamilyIcons
 import com.crowleysimon.launcher.R
 import com.crowleysimon.launcher.apps.AppEntry
 import com.crowleysimon.launcher.ui.components.AppIcon
@@ -165,6 +166,7 @@ fun NotificationLogContent(
 
             state.accessGranted -> EmptyState(
                 title = stringResource(R.string.log_empty),
+                icon = FamilyIcons.Bell,
                 modifier = Modifier.weight(1f),
             )
 
@@ -184,17 +186,11 @@ fun NotificationLogContent(
                 )
             }
         }
-        HintBar(
-            hints = when {
-                state.items.isNotEmpty() -> listOf(
-                    Hint("*", stringResource(R.string.hint_clear), onClick = onClear),
-                )
-
-                !state.accessGranted -> listOf(
-                    Hint("OK", stringResource(R.string.hint_grant), onClick = onGrant),
-                )
-
-                else -> emptyList()
+        SoftkeyBar(
+            center = when {
+                state.items.isNotEmpty() -> Softkey("*", stringResource(R.string.hint_clear), onClick = onClear)
+                !state.accessGranted -> Softkey("OK", stringResource(R.string.hint_grant), onClick = onGrant)
+                else -> null
             },
         )
     }
